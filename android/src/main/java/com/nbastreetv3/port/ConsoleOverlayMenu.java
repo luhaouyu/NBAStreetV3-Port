@@ -38,8 +38,9 @@ public class ConsoleOverlayMenu extends FrameLayout {
     public static final int TAB_CHEATS = 3;
     public static final int TAB_SYSTEM = 4;
     public static final int TAB_LOGS = 5;
+    public static final int TAB_ABOUT = 6;
 
-    private static final String[] TABS = {"PERFORMANCE", "CONTROLS", "AUDIO", "CHEATS", "SYSTEM", "LOGS"};
+    private static final String[] TABS = {"PERFORMANCE", "CONTROLS", "AUDIO", "CHEATS", "SYSTEM", "LOGS", "ABOUT"};
 
     private final SettingsStore settings;
     private final Callbacks callbacks;
@@ -424,6 +425,22 @@ public class ConsoleOverlayMenu extends FrameLayout {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.topMargin = dp(6);
             listContainer.addView(logBox, lp);
+
+        } else if (currentTab == TAB_ABOUT) {
+            addInfoRow("Port & Credit", "carmenestar");
+            addInfoRow("Game", "NBA Street V3 (Xbox NTSC)");
+            addInfoRow("Recompiler", "XboxXBE-Recomp");
+            addInfoRow("Graphics & Audio", "Vulkan 1.1+ · SDL3 · DXC");
+            addInfoRow("Target", "Android ARM64-v8a (Native)");
+
+            TextView note = new TextView(getContext());
+            note.setText("Static Xbox-to-ARM64 Android port by carmenestar.\nOriginal game © EA Sports BIG.");
+            note.setTextSize(10.5f);
+            note.setTextColor(0xFF71717A);
+            note.setGravity(Gravity.CENTER);
+            note.setPadding(dp(8), dp(12), dp(8), dp(4));
+            listContainer.addView(note, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         updateRowFocusVisuals();
