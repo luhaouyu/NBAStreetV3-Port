@@ -35,7 +35,13 @@ public final class IwakButtonAtlas {
     private Bitmap btnMenu;
     private Bitmap btnPlus;
 
+    private Bitmap iconRebound;
+    private Bitmap iconShoot;
+    private Bitmap iconTrick;
+    private Bitmap iconPass;
+
     private boolean loaded = false;
+    private boolean iconsLoaded = false;
 
     private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -69,10 +75,33 @@ public final class IwakButtonAtlas {
         btnMinus = loadBmp(am, "btn_minus.png");
         btnMenu = loadBmp(am, "btn_menu.png");
         btnPlus = loadBmp(am, "btn_plus.png");
+        ensureIconsLoaded(ctx);
+    }
+
+    public void ensureIconsLoaded(Context ctx) {
+        if (iconsLoaded || ctx == null) return;
+        iconsLoaded = true;
+        AssetManager am = ctx.getAssets();
+        iconRebound = loadAssetBmp(am, "icons/icon_rebound.png");
+        iconShoot = loadAssetBmp(am, "icons/icon_shoot.png");
+        iconTrick = loadAssetBmp(am, "icons/icon_trick.png");
+        iconPass = loadAssetBmp(am, "icons/icon_pass.png");
+    }
+
+    public Bitmap iconForType(int iconType) {
+        if (iconType == LiquidGlassTheme.ICON_REBOUND) return iconRebound;
+        if (iconType == LiquidGlassTheme.ICON_SHOOT) return iconShoot;
+        if (iconType == LiquidGlassTheme.ICON_TRICK) return iconTrick;
+        if (iconType == LiquidGlassTheme.ICON_PASS) return iconPass;
+        return null;
     }
 
     private static Bitmap loadBmp(AssetManager am, String name) {
-        try (InputStream in = am.open(ASSET_DIR + name)) {
+        return loadAssetBmp(am, ASSET_DIR + name);
+    }
+
+    private static Bitmap loadAssetBmp(AssetManager am, String path) {
+        try (InputStream in = am.open(path)) {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
             return BitmapFactory.decodeStream(in, null, opts);
@@ -214,8 +243,12 @@ public final class IwakButtonAtlas {
         float size = r * 2.28f;
         drawSpriteCentered(c, bmp, cx, cy, size, size, pressed, opacity);
 
-        // Crisp embossed silver-white basketball action icon centered inside the gothic medallion
-        if (iconType != LiquidGlassTheme.ICON_NONE) {
+        // Crisp high-res basketball action artwork centered inside the gothic medallion
+        Bitmap iconBmp = iconForType(iconType);
+        if (iconBmp != null && !iconBmp.isRecycled()) {
+            float isz = r * 1.24f;
+            drawSpriteCentered(c, iconBmp, cx, cy, isz, isz, pressed, opacity);
+        } else if (iconType != LiquidGlassTheme.ICON_NONE) {
             float scale = pressed ? 0.94f : 1.0f;
             float iconSize = r * 0.44f * scale;
             int shadowCol = LiquidGlassTheme.withAlpha(0x000000, Math.round(0xA0 * opacity));

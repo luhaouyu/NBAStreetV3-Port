@@ -138,6 +138,7 @@ public class LiquidGlassPadView extends View {
 
         buildDefaultControls();
         loadLayout();
+        iwakAtlas.ensureIconsLoaded(ctx);
         if (settings != null && settings.buttonStyle == SettingsStore.STYLE_IWAK) {
             iwakAtlas.ensureLoaded(ctx);
         }
@@ -650,7 +651,8 @@ public class LiquidGlassPadView extends View {
                 } else {
                     float r = rect.width() * 0.5f * (pressed ? 0.94f : 1.0f);
                     LiquidGlassTheme.drawMinimalCircle(c, rect.centerX(), rect.centerY(), r,
-                            k.badge, k.iconType, k.psSymbol, settings.showButtonHints ? k.hint : null, k.hintSide,
+                            k.badge, k.iconType, iwakAtlas.iconForType(k.iconType), k.psSymbol,
+                            settings.showButtonHints ? k.hint : null, k.hintSide,
                             pressed, sel, opacity);
                 }
             }

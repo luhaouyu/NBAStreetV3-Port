@@ -1,5 +1,6 @@
 package com.nbastreetv3.port;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -17,6 +18,7 @@ public final class LiquidGlassTheme {
     private static final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private static final Paint badgeFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint badgeText = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final RectF tmp = new RectF();
@@ -60,6 +62,14 @@ public final class LiquidGlassTheme {
                                          String mainText, int iconType, int psSymbol,
                                          String subHint, int hintSide,
                                          boolean pressed, boolean selectedForEdit, float opacity) {
+        drawMinimalCircle(c, cx, cy, r, mainText, iconType, null, psSymbol, subHint, hintSide,
+                pressed, selectedForEdit, opacity);
+    }
+
+    public static void drawMinimalCircle(Canvas c, float cx, float cy, float r,
+                                         String mainText, int iconType, Bitmap iconBmp, int psSymbol,
+                                         String subHint, int hintSide,
+                                         boolean pressed, boolean selectedForEdit, float opacity) {
         // Subtle outer glow halo when pressed
         if (pressed) {
             fill.setColor(withAlpha(0xFFFFFF, Math.round(0x22 * opacity)));
@@ -82,7 +92,12 @@ public final class LiquidGlassTheme {
         c.drawCircle(cx, cy, r, stroke);
 
         int fg = withAlpha(0xFFFFFF, Math.round((pressed ? 0xFF : 0xEA) * opacity));
-        if (iconType != ICON_NONE) {
+        if (iconBmp != null && !iconBmp.isRecycled()) {
+            float half = r * 0.72f;
+            tmp.set(cx - half, cy - half, cx + half, cy + half);
+            iconPaint.setAlpha(Math.max(40, Math.min(255, Math.round((pressed ? 255f : 238f) * opacity))));
+            c.drawBitmap(iconBmp, null, tmp, iconPaint);
+        } else if (iconType != ICON_NONE) {
             if (psSymbol != PS_NONE) {
                 drawActionIcon(c, cx, cy - r * 0.14f, r * 0.40f, iconType, fg);
                 int symColor = withAlpha(0xE2E8F0, Math.round((pressed ? 0xFF : 0xB8) * opacity));
