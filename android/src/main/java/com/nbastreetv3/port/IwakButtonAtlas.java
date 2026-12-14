@@ -198,7 +198,7 @@ public final class IwakButtonAtlas {
     }
 
     public void drawFaceButton(Canvas c, float cx, float cy, float r,
-                               String id, String subHint, int hintSide,
+                               String id, int iconType, String subHint, int hintSide,
                                boolean pressed, boolean selectedForEdit, float opacity) {
         Bitmap bmp = null;
         if ("A".equals(id)) bmp = btnA;
@@ -213,6 +213,17 @@ public final class IwakButtonAtlas {
 
         float size = r * 2.28f;
         drawSpriteCentered(c, bmp, cx, cy, size, size, pressed, opacity);
+
+        // Crisp embossed silver-white basketball action icon centered inside the gothic medallion
+        if (iconType != LiquidGlassTheme.ICON_NONE) {
+            float scale = pressed ? 0.94f : 1.0f;
+            float iconSize = r * 0.44f * scale;
+            int shadowCol = LiquidGlassTheme.withAlpha(0x000000, Math.round(0xA0 * opacity));
+            LiquidGlassTheme.drawActionIcon(c, cx, cy + r * 0.04f, iconSize, iconType, shadowCol);
+            int iconCol = LiquidGlassTheme.withAlpha(pressed ? 0xFFFFFF : 0xE5E7EB,
+                    Math.round((pressed ? 0xFF : 0xE8) * opacity));
+            LiquidGlassTheme.drawActionIcon(c, cx, cy, iconSize, iconType, iconCol);
+        }
 
         if (selectedForEdit) {
             strokePaint.setStrokeWidth(Math.max(2f, r * 0.065f));

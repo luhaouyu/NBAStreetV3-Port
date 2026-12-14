@@ -38,12 +38,12 @@ public final class LiquidGlassTheme {
         return (rgb & 0x00FFFFFF) | (a << 24);
     }
 
-    // Fighting action icons
+    // NBA Street V3 basketball action icons
     public static final int ICON_NONE = 0;
-    public static final int ICON_SHIELD = 1; // Y / △ = Guard (Tameng)
-    public static final int ICON_PUNCH = 2;  // X / □ = Punch (Pukul)
-    public static final int ICON_KICK = 3;   // A / × = Kick (Tendang)
-    public static final int ICON_BEAST = 4;  // B / ○ = Beast
+    public static final int ICON_REBOUND = 1; // Y (Top)    = Rebound / Block / Jump
+    public static final int ICON_SHOOT = 2;   // X (Left)   = Shoot / Dunk
+    public static final int ICON_PASS = 3;    // A (Bottom) = Pass / Switch
+    public static final int ICON_TRICK = 4;   // B (Right)  = Trick / Crossover / Steal
 
     // PS4 geometric face symbols (drawn with crisp vector primitives, zero font variance)
     public static final int PS_NONE = 0;
@@ -83,20 +83,13 @@ public final class LiquidGlassTheme {
 
         int fg = withAlpha(0xFFFFFF, Math.round((pressed ? 0xFF : 0xEA) * opacity));
         if (iconType != ICON_NONE) {
-            // Fighting icon centered slightly above midpoint, vector PS4 symbol neatly below
-            float iconCy = psSymbol != PS_NONE ? (cy - r * 0.14f) : cy;
-            drawActionIcon(c, cx, iconCy, r * 0.40f, iconType, fg);
-
             if (psSymbol != PS_NONE) {
+                drawActionIcon(c, cx, cy - r * 0.14f, r * 0.40f, iconType, fg);
                 int symColor = withAlpha(0xE2E8F0, Math.round((pressed ? 0xFF : 0xB8) * opacity));
                 drawPsSymbol(c, cx, cy + r * 0.54f, r * 0.165f, psSymbol, symColor);
-            } else if (mainText != null && !mainText.isEmpty()) {
-                text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-                text.setTextAlign(Paint.Align.CENTER);
-                float lts = r * 0.28f;
-                text.setTextSize(lts);
-                text.setColor(withAlpha(0xE2E8F0, Math.round((pressed ? 0xFF : 0xB8) * opacity)));
-                c.drawText(mainText, cx, cy + r * 0.66f, text);
+            } else {
+                // Big, unmistakable centered basketball action icon (no confusing X/Y/B/A letters)
+                drawActionIcon(c, cx, cy, r * 0.50f, iconType, fg);
             }
         } else {
             text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -156,67 +149,104 @@ public final class LiquidGlassTheme {
     }
 
     /**
-     * Minimalist vector fighting icons (outlined wireframe aesthetic matching PS4 minimalist overlay):
-     *  - ICON_SHIELD: Tameng / Guard
-     *  - ICON_PUNCH:  Tinju / Pukul
-     *  - ICON_KICK:   Tendangan / Kick
-     *  - ICON_BEAST:  Cakar / Beast
+     * Crisp vector basketball action icons (shared by Minimalist & Iwak button styles):
+     *  - ICON_REBOUND: Upward Jump / Block arrow + basketball (Y)
+     *  - ICON_SHOOT:   Basketball hoop (rim + diamond net) + ball going in (X)
+     *  - ICON_PASS:    Basketball + sharp forward pass arrow (A)
+     *  - ICON_TRICK:   Freestyle lightning bolt + crossover arc (B)
      */
-    private static void drawActionIcon(Canvas c, float cx, float cy, float s, int iconType, int color) {
+    public static void drawActionIcon(Canvas c, float cx, float cy, float s, int iconType, int color) {
         fill.setColor(color);
         stroke.setColor(color);
-        if (iconType == ICON_SHIELD) {
-            // Minimalist Shield (Guard / Tameng)
+        if (iconType == ICON_REBOUND) {
+            // Upward Rebound / Block Jump arrow above a basketball
+            stroke.setStrokeWidth(Math.max(2.0f, s * 0.16f));
+            // Bold upward chevron / arrow head
             path.reset();
-            path.moveTo(cx, cy - s * 0.92f);
-            path.lineTo(cx + s * 0.80f, cy - s * 0.58f);
-            path.lineTo(cx + s * 0.74f, cy + s * 0.08f);
-            path.quadTo(cx + s * 0.58f, cy + s * 0.70f, cx, cy + s * 0.96f);
-            path.quadTo(cx - s * 0.58f, cy + s * 0.70f, cx - s * 0.74f, cy + s * 0.08f);
-            path.lineTo(cx - s * 0.80f, cy - s * 0.58f);
-            path.close();
-            stroke.setStrokeWidth(Math.max(1.8f, s * 0.16f));
+            path.moveTo(cx - s * 0.56f, cy - s * 0.18f);
+            path.lineTo(cx, cy - s * 0.84f);
+            path.lineTo(cx + s * 0.56f, cy - s * 0.18f);
             c.drawPath(path, stroke);
-            stroke.setStrokeWidth(Math.max(1.2f, s * 0.10f));
-            c.drawLine(cx, cy - s * 0.66f, cx, cy + s * 0.68f, stroke);
-        } else if (iconType == ICON_PUNCH) {
-            // Minimalist Wireframe Fist (Pukul / Punch)
+            // Second lower jump chevron for unmistakable "Jump / Rebound / Block" feel
+            stroke.setStrokeWidth(Math.max(1.5f, s * 0.12f));
+            path.reset();
+            path.moveTo(cx - s * 0.36f, cy + s * 0.08f);
+            path.lineTo(cx, cy - s * 0.34f);
+            path.lineTo(cx + s * 0.36f, cy + s * 0.08f);
+            c.drawPath(path, stroke);
+            // Basketball at bottom
+            float br = s * 0.34f;
+            float by = cy + s * 0.50f;
+            stroke.setStrokeWidth(Math.max(1.6f, s * 0.13f));
+            c.drawCircle(cx, by, br, stroke);
+            stroke.setStrokeWidth(Math.max(1.1f, s * 0.09f));
+            c.drawLine(cx - br, by, cx + br, by, stroke);
+            c.drawLine(cx, by - br, cx, by + br, stroke);
+        } else if (iconType == ICON_SHOOT) {
+            // Basketball Hoop (Backboard + Rim + Mesh Net) + Ball arcing into the rim
             stroke.setStrokeWidth(Math.max(1.8f, s * 0.15f));
-            // Main fist body outline
-            tmp.set(cx - s * 0.72f, cy - s * 0.56f, cx + s * 0.72f, cy + s * 0.62f);
-            c.drawRoundRect(tmp, s * 0.28f, s * 0.28f, stroke);
-            // Knuckle finger dividers
-            stroke.setStrokeWidth(Math.max(1.3f, s * 0.11f));
-            c.drawLine(cx - s * 0.26f, cy - s * 0.54f, cx - s * 0.26f, cy - s * 0.04f, stroke);
-            c.drawLine(cx + s * 0.04f, cy - s * 0.54f, cx + s * 0.04f, cy - s * 0.04f, stroke);
-            c.drawLine(cx + s * 0.34f, cy - s * 0.54f, cx + s * 0.34f, cy - s * 0.04f, stroke);
-            // Folded thumb bar across lower knuckles
-            c.drawLine(cx - s * 0.54f, cy + s * 0.10f, cx + s * 0.32f, cy + s * 0.10f, stroke);
-            c.drawLine(cx + s * 0.32f, cy + s * 0.10f, cx + s * 0.32f, cy + s * 0.36f, stroke);
-        } else if (iconType == ICON_KICK) {
-            // Minimalist Martial-Arts Kick (Tendang / Kick)
-            stroke.setStrokeWidth(Math.max(2.2f, s * 0.22f));
+            // Backboard top bar
+            c.drawLine(cx - s * 0.72f, cy - s * 0.42f, cx + s * 0.72f, cy - s * 0.42f, stroke);
+            // Basketball sitting right over the rim
+            float br = s * 0.30f;
+            float by = cy - s * 0.58f;
+            c.drawCircle(cx, by, br, stroke);
+            stroke.setStrokeWidth(Math.max(1.1f, s * 0.09f));
+            c.drawLine(cx - br * 0.88f, by, cx + br * 0.88f, by, stroke);
+            // Orange/White hoop rim bar
+            stroke.setStrokeWidth(Math.max(2.2f, s * 0.18f));
+            c.drawLine(cx - s * 0.60f, cy - s * 0.10f, cx + s * 0.60f, cy - s * 0.10f, stroke);
+            // Net trapezoid + crisscross diamond mesh
+            stroke.setStrokeWidth(Math.max(1.4f, s * 0.11f));
             path.reset();
-            // Leg & boot striking diagonally up-right
-            path.moveTo(cx - s * 0.74f, cy + s * 0.58f);
-            path.lineTo(cx - s * 0.08f, cy + s * 0.06f);
-            path.lineTo(cx + s * 0.72f, cy - s * 0.28f);
-            path.lineTo(cx + s * 0.54f, cy - s * 0.62f);
+            path.moveTo(cx - s * 0.52f, cy - s * 0.08f);
+            path.lineTo(cx - s * 0.32f, cy + s * 0.76f);
+            path.lineTo(cx + s * 0.32f, cy + s * 0.76f);
+            path.lineTo(cx + s * 0.52f, cy - s * 0.08f);
             c.drawPath(path, stroke);
-            // Sleek motion impact lines
-            stroke.setStrokeWidth(Math.max(1.3f, s * 0.11f));
-            c.drawLine(cx - s * 0.56f, cy - s * 0.28f, cx - s * 0.14f, cy - s * 0.42f, stroke);
-            c.drawLine(cx - s * 0.30f, cy - s * 0.62f, cx + s * 0.06f, cy - s * 0.68f, stroke);
-        } else if (iconType == ICON_BEAST) {
-            // Minimalist Outlined Beast Paw (Beast Transform / Attack)
-            stroke.setStrokeWidth(Math.max(1.6f, s * 0.14f));
-            tmp.set(cx - s * 0.44f, cy + s * 0.02f, cx + s * 0.44f, cy + s * 0.74f);
-            c.drawOval(tmp, stroke);
-            float tr = s * 0.16f;
-            c.drawCircle(cx - s * 0.56f, cy - s * 0.14f, tr, stroke);
-            c.drawCircle(cx - s * 0.21f, cy - s * 0.48f, tr * 1.05f, stroke);
-            c.drawCircle(cx + s * 0.21f, cy - s * 0.48f, tr * 1.05f, stroke);
-            c.drawCircle(cx + s * 0.56f, cy - s * 0.14f, tr, stroke);
+            // Crisscross net lines
+            c.drawLine(cx - s * 0.44f, cy + s * 0.20f, cx + s * 0.36f, cy + s * 0.64f, stroke);
+            c.drawLine(cx + s * 0.44f, cy + s * 0.20f, cx - s * 0.36f, cy + s * 0.64f, stroke);
+            c.drawLine(cx - s * 0.18f, cy - s * 0.08f, cx + s * 0.38f, cy + s * 0.36f, stroke);
+            c.drawLine(cx + s * 0.18f, cy - s * 0.08f, cx - s * 0.38f, cy + s * 0.36f, stroke);
+        } else if (iconType == ICON_PASS) {
+            // Basketball on left + bold forward Pass Arrow on right
+            float br = s * 0.38f;
+            float bx = cx - s * 0.40f;
+            stroke.setStrokeWidth(Math.max(1.8f, s * 0.14f));
+            c.drawCircle(bx, cy, br, stroke);
+            stroke.setStrokeWidth(Math.max(1.1f, s * 0.09f));
+            c.drawLine(bx - br, cy, bx + br, cy, stroke);
+            c.drawLine(bx, cy - br, bx, cy + br, stroke);
+            // Sharp rightward pass arrow
+            stroke.setStrokeWidth(Math.max(2.1f, s * 0.16f));
+            c.drawLine(cx + s * 0.08f, cy, cx + s * 0.80f, cy, stroke);
+            path.reset();
+            path.moveTo(cx + s * 0.44f, cy - s * 0.38f);
+            path.lineTo(cx + s * 0.84f, cy);
+            path.lineTo(cx + s * 0.44f, cy + s * 0.38f);
+            c.drawPath(path, stroke);
+            // Speed accent dashes
+            stroke.setStrokeWidth(Math.max(1.3f, s * 0.10f));
+            c.drawLine(cx + s * 0.06f, cy - s * 0.34f, cx + s * 0.28f, cy - s * 0.34f, stroke);
+            c.drawLine(cx + s * 0.06f, cy + s * 0.34f, cx + s * 0.28f, cy + s * 0.34f, stroke);
+        } else if (iconType == ICON_TRICK) {
+            // Freestyle Lightning Bolt + Spin/Crossover Swoosh
+            path.reset();
+            path.moveTo(cx + s * 0.14f, cy - s * 0.86f);
+            path.lineTo(cx - s * 0.44f, cy + s * 0.06f);
+            path.lineTo(cx + s * 0.04f, cy + s * 0.06f);
+            path.lineTo(cx - s * 0.16f, cy + s * 0.86f);
+            path.lineTo(cx + s * 0.46f, cy - s * 0.10f);
+            path.lineTo(cx - s * 0.02f, cy - s * 0.10f);
+            path.close();
+            stroke.setStrokeWidth(Math.max(1.7f, s * 0.14f));
+            c.drawPath(path, stroke);
+            // Subtle freestyle crossover arc around the bolt
+            stroke.setStrokeWidth(Math.max(1.3f, s * 0.10f));
+            tmp.set(cx - s * 0.82f, cy - s * 0.68f, cx + s * 0.82f, cy + s * 0.68f);
+            c.drawArc(tmp, 145f, 55f, false, stroke);
+            c.drawArc(tmp, -35f, 55f, false, stroke);
         }
     }
 

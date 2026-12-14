@@ -158,15 +158,15 @@ public class LiquidGlassPadView extends View {
         controls.add(new Control("RB", "R1", LiquidGlassTheme.ICON_NONE, LiquidGlassTheme.PS_NONE, "", 0, 0, AN_BLACK,
                 0.855f, 0.125f, 0.042f, true, false, true, true));
 
-        // Bottom-Right Face Diamond for NBA Street V3:
+        // Bottom-Right Face Diamond for NBA Street V3 (crisp basketball action icons, no confusing X/Y/B/A):
         //   Y (Top) = Rebound / Block, X (Left) = Shoot / Dunk, B (Right) = Trick / Steal, A (Bottom) = Pass / Switch
-        controls.add(new Control("Y", "Y", LiquidGlassTheme.ICON_NONE, LiquidGlassTheme.PS_TRIANGLE, "Rebound", 0, 0, AN_Y,
+        controls.add(new Control("Y", "Y", LiquidGlassTheme.ICON_REBOUND, LiquidGlassTheme.PS_NONE, "Rebound", 0, 0, AN_Y,
                 0.845f, 0.485f, 0.072f, false, false, true, false));
-        controls.add(new Control("X", "X", LiquidGlassTheme.ICON_NONE, LiquidGlassTheme.PS_SQUARE, "Shoot", -1, 0, AN_X,
+        controls.add(new Control("X", "X", LiquidGlassTheme.ICON_SHOOT, LiquidGlassTheme.PS_NONE, "Shoot", -1, 0, AN_X,
                 0.772f, 0.635f, 0.072f, false, false, true, false));
-        controls.add(new Control("B", "B", LiquidGlassTheme.ICON_NONE, LiquidGlassTheme.PS_CIRCLE, "Trick", 1, 0, AN_B,
+        controls.add(new Control("B", "B", LiquidGlassTheme.ICON_TRICK, LiquidGlassTheme.PS_NONE, "Trick", 1, 0, AN_B,
                 0.918f, 0.635f, 0.072f, false, false, true, false));
-        controls.add(new Control("A", "A", LiquidGlassTheme.ICON_NONE, LiquidGlassTheme.PS_CROSS, "Pass", 2, 0, AN_A,
+        controls.add(new Control("A", "A", LiquidGlassTheme.ICON_PASS, LiquidGlassTheme.PS_NONE, "Pass", 2, 0, AN_A,
                 0.845f, 0.785f, 0.072f, false, false, true, false));
     }
 
@@ -645,7 +645,7 @@ public class LiquidGlassPadView extends View {
             } else {
                 if (useIwak) {
                     iwakAtlas.drawFaceButton(c, rect.centerX(), rect.centerY(), rect.width() * 0.5f,
-                            k.id, settings.showButtonHints ? k.hint : null, k.hintSide,
+                            k.id, k.iconType, settings.showButtonHints ? k.hint : null, k.hintSide,
                             pressed, sel, opacity);
                 } else {
                     float r = rect.width() * 0.5f * (pressed ? 0.94f : 1.0f);
