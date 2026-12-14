@@ -3,13 +3,9 @@ package com.nbastreetv3.port;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
-import android.os.ParcelFileDescriptor;
-import android.provider.OpenableColumns;
 import android.provider.Settings;
 
 import java.io.File;
@@ -17,11 +13,8 @@ import java.util.Locale;
 
 /**
  * Manages internal storage under /storage/emulated/0/NBAS3/ so ISO, logs, saves, and configs live together.
- * Supports automatic ISO discovery in /storage/emulated/0/NBAS3/ as well as optional SAF file picking.
  */
 public final class ProjectStorage {
-    private static final String PREFS = "nbastreetv3_storage";
-    private static final String KEY_CUSTOM_URI = "custom_iso_uri";
     public static final String DEFAULT_PROJECT_DIR = "/storage/emulated/0/NBAS3";
     public static final String LEGACY_PROJECT_DIR = "/storage/emulated/0/NBAStreetV3";
 
@@ -109,50 +102,16 @@ public final class ProjectStorage {
         return fallback;
     }
 
-    public static Uri savedCustomUri(Context ctx) {
-        String s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CUSTOM_URI, null);
-        return s == null ? null : Uri.parse(s);
-    }
-
-    public static void saveCustomUri(Context ctx, Uri uri) {
-        try {
-            ctx.getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (SecurityException ignored) {
-        }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CUSTOM_URI, uri.toString()).apply();
-    }
-
-    public static void clearCustomUri(Context ctx) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_CUSTOM_URI).apply();
-    }
-
     public static boolean hasUsableIso(Context ctx) {
-        if (findIsoInProjectFolder(ctx) != null) return true;
-        Uri u = savedCustomUri(ctx);
-        if (u == null) return false;
-        try (ParcelFileDescriptor fd = ctx.getContentResolver().openFileDescriptor(u, "r")) {
-            return fd != null;
-        } catch (Exception e) {
-            return false;
-        }
+        return findIsoInProjectFolder(ctx) != null;
     }
 
     public static String describeActiveIso(Context ctx) {
-        Uri u = savedCustomUri(ctx);
-        if (u != null) {
-            try (Cursor c = ctx.getContentResolver().query(u, null, null, null, null)) {
-                if (c != null && c.moveToFirst()) {
-                    int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                    if (idx >= 0) return "Custom ISO: " + c.getString(idx);
-                }
-            } catch (Exception ignored) {
-            }
-        }
         File found = findIsoInProjectFolder(ctx);
         if (found != null) {
             long mb = found.length() / (1024 * 1024);
             return found.getName() + " (" + mb + " MB)";
         }
-        return "ISO not found in " + projectDir(ctx).getAbsolutePath();
+        return "ISO not found in " + DEFAULT_PROJECT_DIR + "/";
     }
 }

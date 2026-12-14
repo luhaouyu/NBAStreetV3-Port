@@ -2,15 +2,12 @@ package com.nbastreetv3.port;
 
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ParcelFileDescriptor;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.Gravity;
@@ -34,7 +31,6 @@ import java.util.Locale;
  *  - Compact FPS & Speed % HUD pill
  */
 public class GameActivity extends SDLActivity {
-    private ParcelFileDescriptor safIsoFd;
     private SettingsStore settings;
     private LiquidGlassPadView padView;
     private ConsoleOverlayMenu overlayMenu;
@@ -43,7 +39,6 @@ public class GameActivity extends SDLActivity {
     private TextView editLabelView;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
-    private static final int REQUEST_PICK_ISO = 4401;
     private boolean hudRunning = false;
 
     @Override
@@ -59,35 +54,20 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         boolean hasStorageAccess = ProjectStorage.hasAllFilesAccess();
-        if (!hasStorageAccess) {
-            ProjectStorage.requestAllFilesAccess(this);
-            android.widget.Toast.makeText(this,
-                    "Grant All files access for /storage/emulated/0/NBAS3/, then reopen the app",
-                    android.widget.Toast.LENGTH_LONG).show();
-        } else {
+        if (hasStorageAccess) {
             ProjectStorage.migrateLegacyFolder(this);
         }
-        boolean folderMissing = !ProjectStorage.projectDir(this).exists();
+        boolean folderMissing = !new File(ProjectStorage.DEFAULT_PROJECT_DIR).exists();
         boolean hasIso = ProjectStorage.hasUsableIso(this);
         ProjectStorage.ensureSubfolders(this);
         settings = SettingsStore.load(this);
 
-        // Open custom SAF ISO fd if user picked one; otherwise native engine auto-scans /storage/emulated/0/BloodyRoar/
+        // Auto-discover game ISO inside /storage/emulated/0/NBAS3/
         String customIsoPath = "";
-        Uri customUri = ProjectStorage.savedCustomUri(this);
-        if (customUri != null) {
-            try {
-                safIsoFd = getContentResolver().openFileDescriptor(customUri, "r");
-                if (safIsoFd != null) customIsoPath = "/proc/self/fd/" + safIsoFd.getFd();
-            } catch (Exception ignored) {
-                customIsoPath = "";
-            }
-        } else {
-            File autoIso = ProjectStorage.findIsoInProjectFolder(this);
-            if (autoIso != null) customIsoPath = autoIso.getAbsolutePath();
-        }
+        File autoIso = ProjectStorage.findIsoInProjectFolder(this);
+        if (autoIso != null) customIsoPath = autoIso.getAbsolutePath();
 
-        // super.onCreate loads libSDL3.so and libbrextreme.so
+        // super.onCreate loads libSDL3.so and libnbastreetv3.so
         super.onCreate(savedInstanceState);
 
         String projectDir = ProjectStorage.projectDir(this).getAbsolutePath();
@@ -102,58 +82,38 @@ public class GameActivity extends SDLActivity {
         wireNativeCallbacks();
         startHudUpdater();
 
-        if (folderMissing || !hasIso) {
+        if (!hasStorageAccess || folderMissing || !hasIso) {
+            final boolean missingAccess = !hasStorageAccess;
             final boolean missingFolder = folderMissing;
-            uiHandler.post(() -> showSetupDialog(missingFolder));
+            uiHandler.post(() -> showSetupDialog(missingAccess, missingFolder));
         }
     }
 
-    private void showSetupDialog(boolean missingFolder) {
-        String path = ProjectStorage.projectDir(this).getAbsolutePath();
-        String message = (missingFolder ? "Folder game belum ada. " : "ISO belum ditemukan. ")
-                + "Letakkan \"NBA Street V3.iso\" di:\n" + path
-                + "\n\nAtau tekan PILIH ISO untuk memilih file ISO dari penyimpanan.\n"
-                + "Berikan izin All files access jika diminta, lalu buka ulang aplikasi.";
-        new AlertDialog.Builder(this)
+    private void showSetupDialog(boolean missingAccess, boolean missingFolder) {
+        String path = ProjectStorage.DEFAULT_PROJECT_DIR + "/";
+        String message;
+        if (missingAccess) {
+            message = "Izin akses penyimpanan (All files access) belum diberikan.\n\n"
+                    + "1. Tekan BERIKAN IZIN lalu aktifkan akses penyimpanan.\n"
+                    + "2. Letakkan file \"NBA Street V3.iso\" di:\n" + path + "\n"
+                    + "3. Buka ulang aplikasi.";
+        } else {
+            message = (missingFolder ? "Folder game belum ada.\n\n" : "File ISO belum ditemukan.\n\n")
+                    + "Letakkan file \"NBA Street V3.iso\" di:\n" + path + "\n\n"
+                    + "Lalu buka ulang aplikasi.";
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("NBA Street V3 \u2014 Instruksi ISO")
                 .setMessage(message)
                 .setCancelable(false)
-                .setPositiveButton("PILIH ISO", (dialog, which) -> pickIso())
-                .setNegativeButton("MENGERTI", null)
-                .setNeutralButton("KELUAR", (dialog, which) -> finish())
-                .show();
-    }
-
-    private void pickIso() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        try {
-            startActivityForResult(intent, REQUEST_PICK_ISO);
-        } catch (Exception ignored) {
-            android.widget.Toast.makeText(this, "Tidak bisa membuka file picker", android.widget.Toast.LENGTH_SHORT).show();
+                .setNeutralButton("KELUAR", (dialog, which) -> finish());
+        if (missingAccess) {
+            b.setPositiveButton("BERIKAN IZIN", (dialog, which) -> ProjectStorage.requestAllFilesAccess(this));
+            b.setNegativeButton("MENGERTI", null);
+        } else {
+            b.setPositiveButton("MENGERTI", null);
         }
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_PICK_ISO || resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        ProjectStorage.saveCustomUri(this, uri);
-        try {
-            if (safIsoFd != null) safIsoFd.close();
-            safIsoFd = getContentResolver().openFileDescriptor(uri, "r");
-            if (safIsoFd == null) return;
-            String fdPath = "/proc/self/fd/" + safIsoFd.getFd();
-            try {
-                NativeEngine.nativeSetIsoPath(fdPath);
-            } catch (UnsatisfiedLinkError ignored) {
-            }
-            android.widget.Toast.makeText(this, "ISO dipilih, memulai game...", android.widget.Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            android.widget.Toast.makeText(this, "Gagal membuka ISO: " + e.getMessage(), android.widget.Toast.LENGTH_SHORT).show();
-        }
+        b.show();
     }
 
     private void buildOverlays() {
@@ -350,10 +310,6 @@ public class GameActivity extends SDLActivity {
         NativeEngine.setMenuNavListener(null);
         NativeEngine.setRumbleListener(null);
         super.onDestroy();
-        try {
-            if (safIsoFd != null) safIsoFd.close();
-        } catch (Exception ignored) {
-        }
     }
 
     private int dp(int v) {
