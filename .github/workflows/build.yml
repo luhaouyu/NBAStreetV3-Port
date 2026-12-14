@@ -1,0 +1,121 @@
+# Builds NBA Street V3 (USA) Android APK on GitHub Actions (Linux runner)
+# Encrypt default.xbe locally:
+#   openssl enc -aes-256-cbc -md sha256 -pbkdf2 -iter 200000 -salt \
+#     -in assets/default.xbe -out ci/default.xbe.enc -pass pass:<YOUR_XBE_KEY>
+name: Build NBA Street V3 APK
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish a release with this tag (leave empty for a dev build)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      NDK_VERSION: 28.2.13676358
+      CMAKE_VERSION: 3.31.6
+      RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '' }}
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ startsWith(github.ref, 'refs/tags/') && github.event.repository.default_branch || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-34" "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION"
+
+      - name: Decrypt default.xbe
+        env:
+          XBE_KEY: ${{ secrets.XBE_KEY }}
+        run: |
+          if [ -z "$XBE_KEY" ]; then echo "::error::Missing XBE_KEY secret"; exit 1; fi
+          if [ ! -f ci/default.xbe.enc ]; then echo "::error::Missing ci/default.xbe.enc"; exit 1; fi
+          mkdir -p assets
+          printf '%s' "$XBE_KEY" | tr -d '\r\n' > "$RUNNER_TEMP/xbe.key"
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 200000 \
+            -in ci/default.xbe.enc -out assets/default.xbe -pass "file:$RUNNER_TEMP/xbe.key"
+          rm -f "$RUNNER_TEMP/xbe.key"
+          sha=$(sha1sum assets/default.xbe | cut -d' ' -f1)
+          echo "default.xbe SHA-1: $sha"
+          if [ "$sha" != "d7676ac8f729c056d5b24dfda3a42aec103599f1" ]; then
+            echo "::error::SHA-1 mismatch for NBA Street V3 (USA) default.xbe"
+            exit 1
+          fi
+
+      - name: Release keystore
+        run: |
+          {
+            echo "BREXTREME_KEYSTORE=$GITHUB_WORKSPACE/ci/release.jks"
+            echo "BREXTREME_KEYSTORE_PASSWORD=brextreme"
+            echo "BREXTREME_KEY_ALIAS=brextreme"
+            echo "BREXTREME_KEY_PASSWORD=brextreme"
+          } >> "$GITHUB_ENV"
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ "$RELEASE" = "true" ]; then
+            tag="${{ inputs.release_tag }}"
+            name="${tag:-$GITHUB_REF_NAME}"
+            name="${name#v}"
+            digits=$(printf '%s' "$name" | tr -cd '0-9' | cut -c1-9)
+            code="${digits:-${{ github.run_number }}}"
+          else
+            name="dev-${GITHUB_SHA::7}"
+            code="${{ github.run_number }}"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "GRADLE_ARGS=-PversionCode=$code -PversionName=$name" >> "$GITHUB_ENV"
+
+      - name: Recompile default.xbe & Build Release APK
+        run: |
+          chmod +x gradlew build.sh
+          ./build.sh
+          mv android/build/outputs/apk/release/android-release.apk "NBAStreetV3-${{ steps.version.outputs.name }}.apk"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: NBAStreetV3-${{ steps.version.outputs.name }}
+          path: NBAStreetV3-${{ steps.version.outputs.name }}.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: NBA Street V3 Android ${{ inputs.release_tag || github.ref_name }}
+          body: |
+            Native Android ARM64 build of NBA Street V3 (USA).
+
+            Version: ${{ steps.version.outputs.name }}
+            Install: place `NBA Street V3.iso` in `/storage/emulated/0/NBAS3/` and grant All files access.
+          files: NBAStreetV3-${{ steps.version.outputs.name }}.apk
+          fail_on_unmatched_files: true
+          make_latest: true
