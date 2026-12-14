@@ -43,9 +43,9 @@ public final class LiquidGlassTheme {
     // NBA Street V3 basketball action icons
     public static final int ICON_NONE = 0;
     public static final int ICON_REBOUND = 1; // Y (Top)    = Rebound / Block / Jump
-    public static final int ICON_SHOOT = 2;   // X (Left)   = Shoot / Dunk
+    public static final int ICON_SHOOT = 2;   // B (Right)  = Shoot / Dunk
     public static final int ICON_PASS = 3;    // A (Bottom) = Pass / Switch
-    public static final int ICON_TRICK = 4;   // B (Right)  = Trick / Crossover / Steal
+    public static final int ICON_TRICK = 4;   // X (Left)   = Trick / Crossover / Steal
 
     // PS4 geometric face symbols (drawn with crisp vector primitives, zero font variance)
     public static final int PS_NONE = 0;
