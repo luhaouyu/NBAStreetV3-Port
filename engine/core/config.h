@@ -24,7 +24,7 @@ struct RuntimeConfig {
     uint32_t aspect_mode = 1;      // 0=4:3, 1=16:9, 2=Fill
     uint32_t fps_limit = 60;       // 0=Unlimited, 30=30fps Full Speed, 60=60fps
     bool vsync = false;            // Off by default to avoid FIFO 60->30fps cliff on low-end GPUs
-    bool frame_skip = true;        // Auto render frameskip to prevent slow-motion on low-end devices
+    bool frame_skip = false;       // Auto render frameskip (off by default to keep video transitions clean)
     uint32_t anisotropy = 2;       // 0, 2, 4, 8, 16
     uint32_t post_filter = 0;      // 0=None, 1=Sharpen, 2=Vivid, 3=CRT
     bool fxaa = false;

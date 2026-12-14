@@ -115,6 +115,11 @@ X86_FUNC(sub_002B1370) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
             if (tries == 50) {
+                static int logged = 0;
+                if (logged++ < 8) {
+                    LOGW("strm: reader %08X (STRM %08X id=%u queued=%u cur=%08X sz=%X) broken ring — ending stream",
+                         r, s, X86_MEM32(r + 4u) & 0xFFu, X86_MEM32(r + 8u), cur, size);
+                }
                 X86_MEM32(r + 8u) = size;
             }
         }

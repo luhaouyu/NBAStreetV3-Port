@@ -11,7 +11,7 @@ public final class SettingsStore {
     private static final String PREFS = "nbastreetv3_settings";
 
     public static final int PRESET_LOW_END = 0;   // 75% scale, 30fps Full Speed, Auto Skip ON
-    public static final int PRESET_BALANCED = 1;  // 100% (480p), 60fps + Auto No-Slow-Mo Skip ON
+    public static final int PRESET_BALANCED = 1;  // 100% (480p), 60fps smooth, Auto Skip OFF
     public static final int PRESET_HIGH_END = 2;  // 150% (720p), 60fps smooth, Aniso 8x
     public static final int PRESET_CUSTOM = 3;
 
@@ -21,7 +21,7 @@ public final class SettingsStore {
     public int aspectMode = 1;          // 0=4:3 Original, 1=16:9 Widescreen, 2=Fill Screen
     public int fpsLimit = 60;           // 60=60 FPS, 30=30 FPS Full Speed, 0=Unlimited
     public boolean vsync = false;       // Off by default to prevent FIFO 60->30fps cliff
-    public boolean frameSkip = true;    // Auto render frameskip to eliminate slow-mo on low-end GPUs
+    public boolean frameSkip = false;   // Auto render frameskip (off by default to avoid video-transition stalls)
     public int anisotropy = 2;          // 0, 2, 4, 8, 16
     public int postFilter = 0;          // 0=Off, 1=Sharpen, 2=Vivid, 3=CRT
     public boolean fxaa = false;
@@ -83,7 +83,7 @@ public final class SettingsStore {
         } else if (preset == PRESET_BALANCED) {
             renderScale = 100;
             fpsLimit = 60;
-            frameSkip = true;
+            frameSkip = false;
             vsync = false;
             anisotropy = 2;
             postFilter = 0;
@@ -107,7 +107,7 @@ public final class SettingsStore {
         s.aspectMode = p.getInt("aspectMode", 1);
         s.fpsLimit = p.getInt("fpsLimit", 60);
         s.vsync = p.getBoolean("vsync", false);
-        s.frameSkip = p.getBoolean("frameSkip", true);
+        s.frameSkip = p.getBoolean("frameSkip", false);
         s.anisotropy = p.getInt("anisotropy", 2);
         s.postFilter = p.getInt("postFilter", 0);
         s.fxaa = p.getBoolean("fxaa", false);

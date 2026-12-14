@@ -613,15 +613,16 @@ std::string VertexProgram(const VertexShader& vs, uint16_t regs, uint64_t decode
 
 // Compute horizontal aspect scale (4:3 / display_aspect) for main-frame draws when displayed wider than 4:3.
 // Keeps both 3D cameras (true Hor+ widescreen) and 2D UI unstretched, while untextured full-screen fades and
-// render-target post-process passes keep 1.0 so they cover the full widescreen frame.
+// full-screen render-target post-process passes keep 1.0 so they cover the full widescreen frame.
 float Flatten(const Assembled& a, const DrawTextures& stages, bool prog, uint32_t w, uint32_t h, uint32_t frame_w,
               uint32_t frame_h, float aspect) {
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
     if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
-    if (stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3]) return 1.0f;
+    bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
+    if (any_rt && !stages.small) return 1.0f;
     bool any_tex = stages.info[0].kind != kTexNone || stages.info[1].kind != kTexNone ||
                    stages.info[2].kind != kTexNone || stages.info[3].kind != kTexNone;
-    if (!any_tex && (!prog || a.vertex_count <= 6)) {
+    if ((any_rt && stages.small) || (!any_tex && (!prog || a.vertex_count <= 6))) {
         const VertexElement& e = a.elements[0];
         const VertexBuffer& vb = a.buffers[e.buffer];
         bool floats = e.format == DXGI_FORMAT_R32G32B32A32_FLOAT || e.format == DXGI_FORMAT_R32G32B32_FLOAT ||
@@ -759,8 +760,12 @@ void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePale
     constexpr uint32_t kFmtP8 = 0x0B, kPaletteCommon = 0, kPaletteData = 4, kPaletteSizeShift = 30;
     if (d.format != kFmtP8 || !s.palettes[size_t(stage)]) return;
     uint32_t header = s.palettes[size_t(stage)];
-    palette.va = mem::VirtualFromPhysical(kernel::R32(header + kPaletteData));
-    uint32_t size_code = kernel::R32(header + kPaletteCommon) >> kPaletteSizeShift;
+    uint32_t phys = kernel::R32(header + kPaletteData);
+    if (!phys) return;
+    uint32_t va = mem::VirtualFromPhysical(phys);
+    if (!va) return;
+    palette.va = va;
+    uint32_t size_code = (kernel::R32(header + kPaletteCommon) >> kPaletteSizeShift) & 3u;
     size_t bytes = (std::size(palette.colours) >> size_code) * sizeof(uint32_t);
     std::memcpy(palette.colours, kernel::HostPtr(palette.va), bytes);
     palette.hash = Hash(palette.colours, sizeof(palette.colours));

@@ -108,8 +108,8 @@ public class LiquidGlassPadView extends View {
     private float stickWellX = -1, stickWellY = -1;
     private float stickTiltX = 0f, stickTiltY = 0f;
 
-    // Optional Right Analog Stick (RS)
-    private float rstickDefX = 0.710f, rstickDefY = 0.770f, rstickDefR = 0.115f;
+    // Optional Right Analog Stick (RS — Trick Stick, spaced cleanly left of face buttons)
+    private float rstickDefX = 0.635f, rstickDefY = 0.785f, rstickDefR = 0.110f;
     private float rstickFx = rstickDefX, rstickFy = rstickDefY, rstickFr = rstickDefR;
     private int rstickPointer = -1;
     private float rstickTiltX = 0f, rstickTiltY = 0f;
