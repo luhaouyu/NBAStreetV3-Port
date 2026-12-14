@@ -589,8 +589,13 @@ struct GuestExtent {
 
 // ---- what the console's state asks of a draw
 
-// screen space to clip space in the epilogue; 2D drawn narrower by ext.x (Flatten) where it is set
+// screen space to clip space in the epilogue; 2D drawn narrower by ext.x (Flatten) where it is set.
+// When ext.y > 0.5 (2D screen-space draw), vertices placed flush on the 4:3 left/right edges
+// (|nx| in [0.985, 1.05], e.g. screen vignettes/fades/letterbox gradients) pin cleanly to the wide edges.
 const std::string kClipX = "    q.x = p.x * 2 / surf.x - 1;\n";
+const std::string kClipXWide =
+    "    float _nx = p.x * 2 / surf.x - 1;\n"
+    "    q.x = (ext.y > 0.5 && abs(_nx) >= 0.985 && abs(_nx) <= 1.05) ? _nx : _nx * (ext.x > 0 ? ext.x : 1);\n";
 
 void ReplaceOnce(std::string& src, const std::string& from, const std::string& to) {
     size_t at = src.find(from);
@@ -602,27 +607,28 @@ void ReplaceOnce(std::string& src, const std::string& from, const std::string& t
 //  - 3D perspective shaders reconstruct true Hor+ clip space (clip.x * ext.x, clip.y, clip.z, clip.w)
 //    so fighters/arenas are never horizontally stretched ("gepeng") in 16:9 or Fill widescreen
 //  - 2D HUD/menus keep proper 4:3 proportions centered in the frame
-//  - Full-screen fades and RT post-process passes pass ext.x = 1.0 to span the full width
+//  - Full-screen fades, vignettes, and RT post-process passes span the full width with zero vertical seams
 std::string VertexProgram(const VertexShader& vs, uint16_t regs, uint64_t decode) {
     std::string src = VertexProgramHlsl(vs.program, regs, decode);
     ReplaceOnce(src, "    p.w = magclamp(p.w);\n",
                 "    p.w = p.w == 0 ? 1 : magclamp(p.w);\n");
-    ReplaceOnce(src, kClipX, "    q.x = (p.x * 2 / surf.x - 1) * (ext.x > 0 ? ext.x : 1);\n");
+    ReplaceOnce(src, kClipX, kClipXWide);
     return src;
 }
 
 // Compute horizontal aspect scale (4:3 / display_aspect) for main-frame draws when displayed wider than 4:3.
 // Keeps both 3D cameras (true Hor+ widescreen) and 2D UI unstretched, while full-screen fades, vignettes,
 // and render-target post-process passes keep 1.0 so they cover the full widescreen/fill frame without seams.
-float Flatten(const Assembled& a, const DrawTextures& stages, bool prog, uint32_t w, uint32_t h, uint32_t frame_w,
-              uint32_t frame_h, float aspect) {
+float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bool prog, uint32_t w, uint32_t h,
+              uint32_t frame_w, uint32_t frame_h, float aspect) {
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
     if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
     bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
     if (any_rt && !stages.small) return 1.0f;
     bool any_tex = stages.info[0].kind != kTexNone || stages.info[1].kind != kTexNone ||
                    stages.info[2].kind != kTexNone || stages.info[3].kind != kTexNone;
-    if (a.vertex_count <= 6 || (!any_tex && !prog)) {
+    bool is_2d = a.pretransformed || !s.rs[kRsZEnable];
+    if (a.vertex_count <= 6 || (is_2d && a.vertex_count <= 256) || (!any_tex && !prog)) {
         const VertexElement& e = a.elements[0];
         const VertexBuffer& vb = a.buffers[e.buffer];
         bool floats = e.format == DXGI_FORMAT_R32G32B32A32_FLOAT || e.format == DXGI_FORMAT_R32G32B32_FLOAT ||
@@ -635,9 +641,10 @@ float Flatten(const Assembled& a, const DrawTextures& stages, bool prog, uint32_
                 lo = std::min(lo, x);
                 hi = std::max(hi, x);
             }
-            bool full_px = (hi - lo >= float(w) * 0.9f);
-            bool full_ndc = (a.vertex_count <= 6 && lo <= -0.9f && hi >= 0.9f && (hi - lo) <= 2.2f);
-            bool full_unit_rt = (any_rt && stages.small && a.vertex_count <= 6 && lo >= -0.05f && lo <= 0.05f &&
+            float span = hi - lo;
+            bool full_px = (span >= float(w) * 0.90f && (!prog || is_2d || span <= float(w) * 1.5f));
+            bool full_ndc = ((a.vertex_count <= 6 || is_2d) && lo <= -0.90f && hi >= 0.90f && span <= 2.2f);
+            bool full_unit_rt = (any_rt && stages.small && a.vertex_count <= 16 && lo >= -0.05f && lo <= 0.05f &&
                                  hi >= 0.95f && hi <= 1.05f);
             if (full_px || full_ndc || full_unit_rt) return 1.0f;
         }
@@ -809,7 +816,7 @@ uint64_t VertexKey(const State& s, const Assembled& a, const DrawShaders& sh) {
 std::string VertexHlsl(const State& s, const Assembled& a, const DrawShaders& sh) {
     if (sh.prog) return VertexProgram(*s.vs, a.regs, a.decode);
     std::string src = FixedVertexHlsl(a.regs, a.pretransformed, a.decode, sh.fk);
-    if (a.pretransformed) ReplaceOnce(src, kClipX, "    q.x = (p.x * 2 / surf.x - 1) * (ext.x > 0 ? ext.x : 1);\n");
+    if (a.pretransformed) ReplaceOnce(src, kClipX, kClipXWide);
     return src;
 }
 
@@ -3109,7 +3116,8 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     FillFogConstants(s, c);
     FillCombinerConstants(s, c);
     FillTextureConstants(s, stages, c);
-    c.ext[0] = Flatten(a, stages, sh.prog, size.w, size.h, guest_w_, guest_h_, display_aspect);
+    c.ext[0] = Flatten(s, a, stages, sh.prog, size.w, size.h, guest_w_, guest_h_, display_aspect);
+    c.ext[1] = (c.ext[0] < 0.999f && (a.pretransformed || !s.rs[kRsZEnable])) ? 1.0f : 0.0f;
     if (sh.fixed_transform) {
         FillTransformConstants(s, size, c, c.ext[0] > 0.0f ? c.ext[0] : 1.0f);
         FillLightConstants(s, sh.fk, c);
