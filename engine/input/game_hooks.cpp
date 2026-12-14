@@ -134,3 +134,68 @@ X86_FUNC(sub_00103D40) {
     sub_0020FFD0(ctx, base);
     ctx.esp = sp + 8u;        // ret 4
 }
+
+// 4. D3DDevice_SetBackBufferScale(float x, float y) at 0x00355070 (XDK 5849, stdcall ret 8):
+//    The stock XDK body calls internal SetViewportOffsetAndScale (0x003522F0) which writes
+//    directly into the NV2A hardware pushbuffer; store the scale on CDevice and return.
+X86_FUNC(sub_00355070) {
+    uint32_t dev = X86_MEM32(0x00362518u);
+    if (dev) {
+        X86_MEM32(dev + 0x96Cu) = X86_MEM32(ctx.esp + 4u);
+        X86_MEM32(dev + 0x970u) = X86_MEM32(ctx.esp + 8u);
+    }
+    ctx.eax = 0u;
+    ctx.esp += 12u;  // ret 8
+}
+
+// 5. IDirectSoundBuffer_SetEG(this, pEnvelopeDesc) at 0x00366049 (XTLID 0xB0067, stdcall ret 8)
+//    and IDirectSoundBuffer_Pause(this, dwPause) at 0x003660FD (XTLID 0xB0057, stdcall ret 8):
+//    DSound buffers are host HLE handles, so prevent console XDK code from dereferencing them.
+X86_FUNC(sub_00366049) {
+    ctx.eax = 0u;
+    ctx.esp += 12u;  // ret 8
+}
+
+X86_FUNC(sub_003660FD) {
+    ctx.eax = 0u;
+    ctx.esp += 12u;  // ret 8
+}
+
+// 6. EA Audio pause/resume channel loop at 0x002C2214:
+//    Guards against a NULL [0x0047E448] audio manager race (cleared during bank reinit)
+//    and NULL COM vtables on host-managed DirectSound handles.
+X86_EXTERN_FUNC(sub_002C3D5A);
+X86_FUNC(sub_002C2214) {
+    uint32_t flag = X86_MEM32(ctx.esp + 4u);
+    uint32_t saved_esi = ctx.esi;
+    uint32_t saved_edi = ctx.edi;
+    for (uint32_t edi = 0; edi < 4u; ++edi) {
+        if (X86_MEM32(0x0047E438u + edi * 4u) == 0u) continue;
+        X86_PUSH32(0xFFFFFFFFu);
+        X86_PUSH32(edi);
+        X86_PUSH32(0x002C222Au);
+        sub_002C3D5A(ctx, base);
+        ctx.esp += 8u;
+        if (ctx.eax == 0u) continue;
+        for (uint32_t off = 0x40u; off < 0xA0u; off += 4u) {
+            uint32_t mgr = X86_MEM32(0x0047E448u);
+            if (!mgr) break;
+            uint32_t chan = X86_MEM32(mgr + off);
+            if (!chan) continue;
+            uint32_t obj = X86_MEM32(chan + 0x12Cu);
+            if (!obj) continue;
+            uint32_t vtbl = X86_MEM32(obj);
+            if (!vtbl) continue;
+            uint32_t fn = X86_MEM32(vtbl + (flag ? 0x08u : 0x14u));
+            if (!fn) continue;
+            ctx.eax = obj;
+            ctx.edx = vtbl;
+            ctx.ecx = obj;
+            X86_PUSH32(flag ? 0x002C225Cu : 0x002C2261u);
+            x86_icall(ctx, base, fn);
+        }
+    }
+    ctx.esi = saved_esi;
+    ctx.edi = saved_edi;
+    ctx.esp += 4u;  // cdecl ret
+}

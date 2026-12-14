@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-REPO=/root/BloodyRoarExtreme-Port
+REPO=/root/NBAStreetV3-Port
 GEN=$REPO/generated/game
 RT=$REPO/sdk/runtime
 H=$REPO/sdk/harness
-OUT=/tmp/br_headless_build
+OUT=/tmp/nbas3_headless_build
 mkdir -p "$OUT/gen" "$OUT/host"
 
 CXX=clang++
@@ -23,7 +23,7 @@ ls "$GEN"/x86_recomp.*.cpp "$GEN"/x86_func_mapping.cpp | xargs -P "$JOBS" -I{} s
 echo "[2/3] Compiling runtime + engine + harness..."
 RT_SRC=$(ls "$RT"/*/*.cpp | grep -Ev "/runtime/app/|/core/input\.cpp$|/core/log\.cpp$|/gpu/(d3d12|render_thread)\.cpp$|/audio/xaudio2\.cpp$")
 HARNESS_SRC="$H/app_headless.cpp $H/null_audio.cpp $H/null_backend.cpp $H/pad_script.cpp $H/reference_renderer.cpp"
-ENG_SRC="$REPO/engine/core/config.cpp $REPO/engine/core/logger.cpp $REPO/engine/video/d3d_5233_ext.cpp $REPO/engine/input/game_hooks.cpp $REPO/tools/headless_boot.cpp"
+ENG_SRC="$REPO/engine/core/config.cpp $REPO/engine/core/cheats.cpp $REPO/engine/core/logger.cpp $REPO/engine/video/d3d_5233_ext.cpp $REPO/engine/input/game_hooks.cpp $REPO/tools/headless_boot.cpp"
 
 objs=()
 for f in $RT_SRC $HARNESS_SRC $ENG_SRC; do
@@ -37,5 +37,5 @@ done
 wait
 
 echo "[3/3] Linking br_headless..."
-$CXX -o "$OUT/br_headless" "${objs[@]}" "$OUT/gen"/*.o -lpthread -lm
+$CXX -rdynamic -o "$OUT/br_headless" "${objs[@]}" "$OUT/gen"/*.o -lpthread -lm -ldl
 echo "Built: $OUT/br_headless"
