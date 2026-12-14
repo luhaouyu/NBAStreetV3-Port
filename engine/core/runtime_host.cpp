@@ -10,6 +10,7 @@
 #include "core/config.h"
 #include "core/log.h"
 #include "core/storage.h"
+#include "input/pad_hub.h"
 
 namespace br::host {
 
@@ -160,6 +161,21 @@ void Pace() {
 
     const bool was_skipped = br::host::g_skip_render.load(std::memory_order_relaxed);
     br::host::RecordPresentedFrame(!was_skipped);
+
+    // Freeze simulation cleanly whenever the pause/settings overlay is open or app is backgrounded
+    if (br::pad::IsOverlayActive() || !br::host::Foreground()) {
+        while (br::pad::IsOverlayActive() || !br::host::Foreground()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        }
+        br::host::g_pace_init = false;
+        br::host::g_consec_skips = 0;
+        br::host::g_skip_render.store(false, std::memory_order_relaxed);
+        s_prev = clock::now();
+        s_win_start = s_prev;
+        s_ticks = s_rendered = s_over = 0;
+        s_sum_ms = s_max_ms = s_slept_ms = 0;
+        return;
+    }
 
     const auto& cfg = br::config::Current();
     const uint32_t cap = cfg.fps_limit;

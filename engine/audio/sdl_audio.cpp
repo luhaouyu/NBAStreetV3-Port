@@ -9,6 +9,8 @@
 
 #include "core/config.h"
 #include "core/log.h"
+#include "core/runtime_host.h"
+#include "input/pad_hub.h"
 
 namespace audio {
 
@@ -22,6 +24,13 @@ void SDLCALL AudioCallback(void* /*userdata*/, SDL_AudioStream* stream, int addi
     uint32_t frames = static_cast<uint32_t>(additional_amount) / (2 * sizeof(float));
     if (!frames) return;
     if (g_scratch.size() < frames * 2) g_scratch.resize(frames * 2);
+
+    // Pause audio playback & freeze mixer position while pause overlay is open or app is backgrounded
+    if (br::pad::IsOverlayActive() || !br::host::Foreground()) {
+        std::fill_n(g_scratch.begin(), frames * 2, 0.0f);
+        SDL_PutAudioStreamData(stream, g_scratch.data(), static_cast<int>(frames * 2 * sizeof(float)));
+        return;
+    }
 
     g_render(g_scratch.data(), frames);
 
