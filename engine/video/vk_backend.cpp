@@ -612,8 +612,8 @@ std::string VertexProgram(const VertexShader& vs, uint16_t regs, uint64_t decode
 }
 
 // Compute horizontal aspect scale (4:3 / display_aspect) for main-frame draws when displayed wider than 4:3.
-// Keeps both 3D cameras (true Hor+ widescreen) and 2D UI unstretched, while untextured full-screen fades and
-// full-screen render-target post-process passes keep 1.0 so they cover the full widescreen frame.
+// Keeps both 3D cameras (true Hor+ widescreen) and 2D UI unstretched, while full-screen fades, vignettes,
+// and render-target post-process passes keep 1.0 so they cover the full widescreen/fill frame without seams.
 float Flatten(const Assembled& a, const DrawTextures& stages, bool prog, uint32_t w, uint32_t h, uint32_t frame_w,
               uint32_t frame_h, float aspect) {
     bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
@@ -622,7 +622,7 @@ float Flatten(const Assembled& a, const DrawTextures& stages, bool prog, uint32_
     if (any_rt && !stages.small) return 1.0f;
     bool any_tex = stages.info[0].kind != kTexNone || stages.info[1].kind != kTexNone ||
                    stages.info[2].kind != kTexNone || stages.info[3].kind != kTexNone;
-    if ((any_rt && stages.small) || (!any_tex && (!prog || a.vertex_count <= 6))) {
+    if (a.vertex_count <= 6 || (!any_tex && !prog)) {
         const VertexElement& e = a.elements[0];
         const VertexBuffer& vb = a.buffers[e.buffer];
         bool floats = e.format == DXGI_FORMAT_R32G32B32A32_FLOAT || e.format == DXGI_FORMAT_R32G32B32_FLOAT ||
@@ -635,7 +635,11 @@ float Flatten(const Assembled& a, const DrawTextures& stages, bool prog, uint32_
                 lo = std::min(lo, x);
                 hi = std::max(hi, x);
             }
-            if (hi - lo >= float(w) * 0.9f) return 1.0f;
+            bool full_px = (hi - lo >= float(w) * 0.9f);
+            bool full_ndc = (a.vertex_count <= 6 && lo <= -0.9f && hi >= 0.9f && (hi - lo) <= 2.2f);
+            bool full_unit_rt = (any_rt && stages.small && a.vertex_count <= 6 && lo >= -0.05f && lo <= 0.05f &&
+                                 hi >= 0.95f && hi <= 1.05f);
+            if (full_px || full_ndc || full_unit_rt) return 1.0f;
         }
     }
     return 4.0f / 3.0f / aspect;
@@ -1134,6 +1138,14 @@ private:
         float sh = swap_extent_.height ? float(swap_extent_.height) : 720.0f;
         return br::host::DisplayAspect(sw / std::max(sh, 1.0f));
     }
+    float WantAspectBoost() const {
+        float da = CurrentDisplayAspect();
+        constexpr float kBase = 4.0f / 3.0f;
+        if (br::config::Current().aspect_mode != 0 && da > kBase + 0.01f) {
+            return std::clamp(da / kBase, 1.0f, 2.5f);
+        }
+        return 1.0f;
+    }
     VkFramebuffer Framebuffer(VkFormat color_fmt, VkFormat depth_fmt, VkImageView color, VkImageView depth,
                               uint32_t w, uint32_t h);
     void DropFramebuffers(VkImageView v);
@@ -1295,6 +1307,7 @@ private:
     Target* draw_ds_ = nullptr;
     uint32_t guest_w_ = 640, guest_h_ = 480;
     float scale_ = 1.0f;
+    float aspect_boost_ = 1.0f;
     Assembled asm_;
     std::vector<uint8_t> tex_px_;
     std::vector<uint8_t> tex_dec_;
@@ -1334,8 +1347,9 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     Begin();
     ui_ = InitUi();
     scale_ = app::RenderScale(guest_h_);
-    LOGI("vulkan: %ux%u guest, %ux%u screen, render scale %.3f", width, height, swap_extent_.width,
-         swap_extent_.height, scale_);
+    aspect_boost_ = WantAspectBoost();
+    LOGI("vulkan: %ux%u guest, %ux%u screen, render scale %.3f (wide x%.2f)", width, height, swap_extent_.width,
+         swap_extent_.height, scale_, aspect_boost_);
     return true;
 }
 
@@ -2589,7 +2603,8 @@ Target* VulkanBackend::EnsureTarget(const Surface& s, bool depth) {
     t.depth = depth;
     t.gw = gw;
     t.gh = gh;
-    t.w = std::max(1u, uint32_t(std::lround(gw * scale_)));
+    float boost = (gw == guest_w_ && gh == guest_h_) ? aspect_boost_ : 1.0f;
+    t.w = std::max(1u, uint32_t(std::lround(gw * scale_ * boost)));
     t.h = std::max(1u, uint32_t(std::lround(gh * scale_)));
     VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                               (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
@@ -3170,25 +3185,25 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     Target& bt = draw_rt_ ? *draw_rt_ : *draw_ds_;
     float W = float(bt.w), H = float(bt.h);
     SetViewport(0, 0, W, H);
-    float sc = W / size.w;
+    float scx = W / size.w, scy = H / size.h;
     auto map_x = [&](float gx) -> int32_t {
         if (c.ext[0] > 0.0f && c.ext[0] < 0.999f) {
             float half = float(size.w) * 0.5f;
-            return int32_t(std::lround((half + (gx - half) * c.ext[0]) * sc));
+            return int32_t(std::lround((half + (gx - half) * c.ext[0]) * scx));
         }
-        return int32_t(gx * sc);
+        return int32_t(gx * scx);
     };
     bool full_vp_x = (s.viewport.x == 0 && s.viewport.w >= size.w);
     int32_t x0 = full_vp_x ? 0 : map_x(float(s.viewport.x));
-    int32_t y0 = int32_t(s.viewport.y * sc);
+    int32_t y0 = int32_t(s.viewport.y * scy);
     int32_t x1 = full_vp_x ? int32_t(W) : map_x(float(s.viewport.x + s.viewport.w));
-    int32_t y1 = int32_t((s.viewport.y + s.viewport.h) * sc);
+    int32_t y1 = int32_t((s.viewport.y + s.viewport.h) * scy);
     if (s.scissor_count) {
         bool full_sc_x = (s.scissors[0] <= 0 && s.scissors[2] >= int32_t(size.w));
         x0 = std::max(x0, full_sc_x ? 0 : map_x(float(s.scissors[0])));
-        y0 = std::max(y0, int32_t(s.scissors[1] * sc));
+        y0 = std::max(y0, int32_t(s.scissors[1] * scy));
         x1 = std::min(x1, full_sc_x ? int32_t(W) : map_x(float(s.scissors[2])));
-        y1 = std::min(y1, int32_t(s.scissors[3] * sc));
+        y1 = std::min(y1, int32_t(s.scissors[3] * scy));
     }
     SetScissor(std::clamp(x0, 0, int32_t(W)), std::clamp(y0, 0, int32_t(H)), std::clamp(x1, 0, int32_t(W)),
                std::clamp(y1, 0, int32_t(H)));
@@ -3216,9 +3231,9 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
 }
 
 VkRect2D ScaledRect(const Target& t, int x0, int y0, int x1, int y1) {
-    float sc = float(t.w) / t.gw;
-    int32_t l = std::clamp(int32_t(x0 * sc), 0, int32_t(t.w)), tp = std::clamp(int32_t(y0 * sc), 0, int32_t(t.h));
-    int32_t r = std::clamp(int32_t(x1 * sc), 0, int32_t(t.w)), b = std::clamp(int32_t(y1 * sc), 0, int32_t(t.h));
+    float scx = float(t.w) / t.gw, scy = float(t.h) / t.gh;
+    int32_t l = std::clamp(int32_t(x0 * scx), 0, int32_t(t.w)), tp = std::clamp(int32_t(y0 * scy), 0, int32_t(t.h));
+    int32_t r = std::clamp(int32_t(x1 * scx), 0, int32_t(t.w)), b = std::clamp(int32_t(y1 * scy), 0, int32_t(t.h));
     return {{l, tp}, {uint32_t(std::max(r - l, 0)), uint32_t(std::max(b - tp, 0))}};
 }
 
@@ -3316,7 +3331,8 @@ void VulkanBackend::Copy(const Surface& src, const Surface& dst, uint32_t count,
     if (!dst_t || !src_t || src_t == dst_t) return;
     Transition(src_t->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(dst_t->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    float dst_scale = float(dst_t->w) / dst_t->gw;
+    float dst_sx = float(dst_t->w) / dst_t->gw;
+    float dst_sy = float(dst_t->h) / dst_t->gh;
     bool listed = count && src_rects;
     uint32_t n = listed ? count : 1;
     std::vector<VkImageCopy> regions;
@@ -3324,17 +3340,17 @@ void VulkanBackend::Copy(const Surface& src, const Surface& dst, uint32_t count,
         uint32_t l = 0, t = 0, r = std::min(src_t->w, dst_t->w), b = std::min(src_t->h, dst_t->h), dx = 0, dy = 0;
         if (listed) {
             GuestRect g = ReadGuestRect(src_rects, i);
-            l = ScaleUnsigned(g.left, dst_scale);
-            t = ScaleUnsigned(g.top, dst_scale);
-            r = std::min(ScaleUnsigned(g.right, dst_scale), src_t->w);
-            b = std::min(ScaleUnsigned(g.bottom, dst_scale), src_t->h);
+            l = ScaleUnsigned(g.left, dst_sx);
+            t = ScaleUnsigned(g.top, dst_sy);
+            r = std::min(ScaleUnsigned(g.right, dst_sx), src_t->w);
+            b = std::min(ScaleUnsigned(g.bottom, dst_sy), src_t->h);
             dx = l;
             dy = t;
             if (dst_points) {
                 int32_t px, py;
                 ReadGuestPoint(dst_points, i, px, py);
-                dx = ScaleUnsigned(px, dst_scale);
-                dy = ScaleUnsigned(py, dst_scale);
+                dx = ScaleUnsigned(px, dst_sx);
+                dy = ScaleUnsigned(py, dst_sy);
             }
         }
         if (r <= l || b <= t || dx >= dst_t->w || dy >= dst_t->h) continue;
@@ -3611,7 +3627,8 @@ void VulkanBackend::ReleaseOldTextures() {
 
 void VulkanBackend::ApplySettings() {
     float want = app::RenderScale(guest_h_);
-    if (std::fabs(want - scale_) <= 1e-4f) return;
+    float want_boost = WantAspectBoost();
+    if (std::fabs(want - scale_) <= 1e-4f && std::fabs(want_boost - aspect_boost_) <= 1e-3f) return;
     Submit(true, false);
     for (auto& [key, t] : targets_) {
         Retire(t.img);
@@ -3620,7 +3637,8 @@ void VulkanBackend::ApplySettings() {
     targets_.clear();
     draw_rt_ = draw_ds_ = nullptr;
     scale_ = want;
-    LOGI("vulkan: render scale %.3f", scale_);
+    aspect_boost_ = want_boost;
+    LOGI("vulkan: render scale %.3f (wide x%.2f)", scale_, aspect_boost_);
 }
 
 void VulkanBackend::SavePipelineCache() {

@@ -36,14 +36,14 @@ void ParseLine(const std::string& line) {
         if (v == "false" || v == "0") return false;
         return def;
     };
-    if (k == "render_scale") g_cfg.render_scale = std::clamp(as_u32(100), 50u, 250u);
+    if (k == "render_scale") g_cfg.render_scale = std::clamp(as_u32(125), 50u, 250u);
     else if (k == "aspect_mode") g_cfg.aspect_mode = std::min(as_u32(1), 2u);
     else if (k == "fps_limit") g_cfg.fps_limit = as_u32(60);
     else if (k == "vsync") g_cfg.vsync = as_bool(false);
     else if (k == "frame_skip") g_cfg.frame_skip = as_bool(false);
-    else if (k == "anisotropy") g_cfg.anisotropy = std::min(as_u32(2), 16u);
+    else if (k == "anisotropy") g_cfg.anisotropy = std::min(as_u32(4), 16u);
     else if (k == "post_filter") g_cfg.post_filter = std::min(as_u32(0), 3u);
-    else if (k == "fxaa") g_cfg.fxaa = as_bool(false);
+    else if (k == "fxaa") g_cfg.fxaa = as_bool(true);
     else if (k == "master_volume") g_cfg.master_volume = std::min(as_u32(100), 100u);
     else if (k == "muted") g_cfg.muted = as_bool(false);
     else if (k == "audio_latency") g_cfg.audio_latency = std::min(as_u32(1), 2u);

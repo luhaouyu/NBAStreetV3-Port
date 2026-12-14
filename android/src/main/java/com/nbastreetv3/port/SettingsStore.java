@@ -11,20 +11,20 @@ public final class SettingsStore {
     private static final String PREFS = "nbastreetv3_settings";
 
     public static final int PRESET_LOW_END = 0;   // 75% scale, 30fps Full Speed, Auto Skip ON
-    public static final int PRESET_BALANCED = 1;  // 100% (480p), 60fps smooth, Auto Skip OFF
-    public static final int PRESET_HIGH_END = 2;  // 150% (720p), 60fps smooth, Aniso 8x
+    public static final int PRESET_BALANCED = 1;  // 125% (600p), 60fps smooth, Aniso 4x, FXAA ON
+    public static final int PRESET_HIGH_END = 2;  // 150% (720p), 60fps smooth, Aniso 8x, FXAA ON
     public static final int PRESET_CUSTOM = 3;
 
     // Video & Performance
     public int perfPreset = PRESET_BALANCED;
-    public int renderScale = 100;       // 50, 75, 100 (native 480p), 125, 150 (720p), 200 (960p)
+    public int renderScale = 125;       // 50, 75, 100 (480p), 125 (600p), 150 (720p), 200 (960p)
     public int aspectMode = 1;          // 0=4:3 Original, 1=16:9 Widescreen, 2=Fill Screen
     public int fpsLimit = 60;           // 60=60 FPS, 30=30 FPS Full Speed, 0=Unlimited
     public boolean vsync = false;       // Off by default to prevent FIFO 60->30fps cliff
     public boolean frameSkip = false;   // Auto render frameskip (off by default to avoid video-transition stalls)
-    public int anisotropy = 2;          // 0, 2, 4, 8, 16
+    public int anisotropy = 4;          // 0, 2, 4, 8, 16
     public int postFilter = 0;          // 0=Off, 1=Sharpen, 2=Vivid, 3=CRT
-    public boolean fxaa = false;
+    public boolean fxaa = true;
 
     public static final int STYLE_MINIMALIST = 0;
     public static final int STYLE_IWAK = 1;
@@ -37,15 +37,8 @@ public final class SettingsStore {
     public boolean hapticTouch = true;
     public boolean gamepadRumble = true;
     public boolean showBlackWhite = true;      // L1 / R1 Turbo shoulder pills
-    public boolean showFightingMacros = false; // Optional Alley-Oop / Gamebreaker pills
     public boolean showRightStick = true;      // Right Stick (Trick Stick in NBA Street V3)
     public boolean showButtonHints = true;     // Clean minimalist action labels (Pass, Shoot, Trick, Rebound)
-
-    // Button macros: how many times a single press is repeated (1 = normal press, max 5)
-    public int macroA = 1;
-    public int macroB = 1;
-    public int macroX = 1;
-    public int macroY = 1;
 
     // Audio
     public int masterVolume = 100;      // 0..100
@@ -61,15 +54,6 @@ public final class SettingsStore {
     public boolean maxTrickPoints = false;
     public boolean infiniteSp = false;
 
-    /** Repeat count for a virtual face button id (A/B/X/Y). 1 means no macro. */
-    public int macroCountForButton(String id) {
-        if ("A".equals(id)) return macroA;
-        if ("B".equals(id)) return macroB;
-        if ("X".equals(id)) return macroX;
-        if ("Y".equals(id)) return macroY;
-        return 1;
-    }
-
     public void applyPreset(int preset) {
         this.perfPreset = preset;
         if (preset == PRESET_LOW_END) {
@@ -81,13 +65,13 @@ public final class SettingsStore {
             postFilter = 0;
             fxaa = false;
         } else if (preset == PRESET_BALANCED) {
-            renderScale = 100;
+            renderScale = 125;
             fpsLimit = 60;
             frameSkip = false;
             vsync = false;
-            anisotropy = 2;
+            anisotropy = 4;
             postFilter = 0;
-            fxaa = false;
+            fxaa = true;
         } else if (preset == PRESET_HIGH_END) {
             renderScale = 150;
             fpsLimit = 60;
@@ -103,14 +87,14 @@ public final class SettingsStore {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         SettingsStore s = new SettingsStore();
         s.perfPreset = p.getInt("perfPreset", PRESET_BALANCED);
-        s.renderScale = p.getInt("renderScale", 100);
+        s.renderScale = p.getInt("renderScale", 125);
         s.aspectMode = p.getInt("aspectMode", 1);
         s.fpsLimit = p.getInt("fpsLimit", 60);
         s.vsync = p.getBoolean("vsync", false);
         s.frameSkip = p.getBoolean("frameSkip", false);
-        s.anisotropy = p.getInt("anisotropy", 2);
+        s.anisotropy = p.getInt("anisotropy", 4);
         s.postFilter = p.getInt("postFilter", 0);
-        s.fxaa = p.getBoolean("fxaa", false);
+        s.fxaa = p.getBoolean("fxaa", true);
 
         s.buttonStyle = Math.max(0, Math.min(1, p.getInt("buttonStyle", STYLE_MINIMALIST)));
         s.stickMode = p.getInt("stickMode", 0);
@@ -119,13 +103,8 @@ public final class SettingsStore {
         s.hapticTouch = p.getBoolean("hapticTouch", true);
         s.gamepadRumble = p.getBoolean("gamepadRumble", true);
         s.showBlackWhite = p.getBoolean("showBlackWhite", true);
-        s.showFightingMacros = p.getBoolean("showFightingMacros", false);
         s.showRightStick = p.getBoolean("showRightStick", true);
         s.showButtonHints = p.getBoolean("showButtonHints", true);
-        s.macroA = clampMacro(p.getInt("macroA", 1));
-        s.macroB = clampMacro(p.getInt("macroB", 1));
-        s.macroX = clampMacro(p.getInt("macroX", 1));
-        s.macroY = clampMacro(p.getInt("macroY", 1));
 
         s.masterVolume = p.getInt("masterVolume", 100);
         s.muted = p.getBoolean("muted", false);
@@ -139,10 +118,6 @@ public final class SettingsStore {
         s.maxTrickPoints = p.getBoolean("maxTrickPoints", false);
         s.infiniteSp = p.getBoolean("infiniteSp", false);
         return s;
-    }
-
-    private static int clampMacro(int v) {
-        return Math.max(1, Math.min(5, v));
     }
 
     public void save(Context ctx) {
@@ -163,13 +138,8 @@ public final class SettingsStore {
                 .putBoolean("hapticTouch", hapticTouch)
                 .putBoolean("gamepadRumble", gamepadRumble)
                 .putBoolean("showBlackWhite", showBlackWhite)
-                .putBoolean("showFightingMacros", showFightingMacros)
                 .putBoolean("showRightStick", showRightStick)
                 .putBoolean("showButtonHints", showButtonHints)
-                .putInt("macroA", clampMacro(macroA))
-                .putInt("macroB", clampMacro(macroB))
-                .putInt("macroX", clampMacro(macroX))
-                .putInt("macroY", clampMacro(macroY))
                 .putInt("masterVolume", masterVolume)
                 .putBoolean("muted", muted)
                 .putInt("audioLatency", audioLatency)

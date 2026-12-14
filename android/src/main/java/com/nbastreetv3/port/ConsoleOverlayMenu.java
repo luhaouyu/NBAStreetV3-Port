@@ -360,12 +360,6 @@ public class ConsoleOverlayMenu extends FrameLayout {
             addToggleRow("Show Right Stick (Trick Stick)", () -> settings.showRightStick, v -> settings.showRightStick = v);
             addToggleRow("Show Action Labels", () -> settings.showButtonHints, v -> settings.showButtonHints = v);
             addToggleRow("Show L1 / R1 Turbo Shoulders", () -> settings.showBlackWhite, v -> settings.showBlackWhite = v);
-            addToggleRow("Street Macros (Breaker / Alley)", () -> settings.showFightingMacros, v -> settings.showFightingMacros = v);
-
-            addOptionRow("Macro A (Pass)", () -> macroLabel(settings.macroA), dir -> settings.macroA = cycleMacro(settings.macroA, dir));
-            addOptionRow("Macro B (Trick)", () -> macroLabel(settings.macroB), dir -> settings.macroB = cycleMacro(settings.macroB, dir));
-            addOptionRow("Macro X (Shoot)", () -> macroLabel(settings.macroX), dir -> settings.macroX = cycleMacro(settings.macroX, dir));
-            addOptionRow("Macro Y (Rebound)", () -> macroLabel(settings.macroY), dir -> settings.macroY = cycleMacro(settings.macroY, dir));
 
             addOptionRow("Overlay Opacity", () -> settings.buttonOpacity + "%", dir -> {
                 int step = (dir < 0) ? -10 : 10;
@@ -570,17 +564,6 @@ public class ConsoleOverlayMenu extends FrameLayout {
             boolean focused = (i == focusedRow);
             rows.get(i).root.setBackground(LiquidGlassTheme.makeGlassChip(dp(8), focused));
         }
-    }
-
-    private static String macroLabel(int count) {
-        return count <= 1 ? "OFF (1x)" : count + "x";
-    }
-
-    private static int cycleMacro(int current, int dir) {
-        int next = current + (dir == 0 ? 1 : dir);
-        if (next < 1) next = 5;
-        if (next > 5) next = 1;
-        return next;
     }
 
     private static int indexOf(int[] arr, int val, int fallback) {
