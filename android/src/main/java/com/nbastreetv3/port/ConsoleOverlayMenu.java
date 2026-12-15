@@ -322,7 +322,7 @@ public class ConsoleOverlayMenu extends FrameLayout {
                 rebuildTabContent();
             });
 
-            final int[] fpsVals = {60, 30, 0};
+            final int[] fpsVals = {60, 90, 120, 30, 0};
             addOptionRow("FPS Limit", () -> {
                 if (settings.fpsLimit == 0) return "Unlimited";
                 return settings.fpsLimit + " FPS";

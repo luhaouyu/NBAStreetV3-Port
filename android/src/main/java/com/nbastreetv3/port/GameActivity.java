@@ -10,10 +10,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -80,6 +82,7 @@ public class GameActivity extends SDLActivity {
         }
 
         buildOverlays();
+        applyDisplayRefreshRate(settings.fpsLimit);
         musicPlayer = new CustomMusicPlayer(this);
         overlayMenu.setMusicPlayer(musicPlayer);
         musicPlayer.setListener(() -> uiHandler.post(() -> {
@@ -191,6 +194,7 @@ public class GameActivity extends SDLActivity {
                 settings = updated;
                 padView.applySettings(updated);
                 fpsHudPill.setVisibility(updated.showFpsHud ? View.VISIBLE : View.GONE);
+                applyDisplayRefreshRate(updated.fpsLimit);
                 if (musicPlayer != null) musicPlayer.applySettings(updated);
             }
 
@@ -316,7 +320,57 @@ public class GameActivity extends SDLActivity {
     protected void onResume() {
         super.onResume();
         if (ProjectStorage.hasAllFilesAccess()) ProjectStorage.migrateLegacyFolder(this);
+        if (settings != null) applyDisplayRefreshRate(settings.fpsLimit);
         if (musicPlayer != null) musicPlayer.onActivityResume();
+    }
+
+    private void applyDisplayRefreshRate(int targetFps) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || getWindow() == null) return;
+        try {
+            Display display = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                    ? getDisplay()
+                    : getWindowManager().getDefaultDisplay();
+            if (display == null) return;
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (current == null || modes == null || modes.length == 0) return;
+
+            Display.Mode best = current;
+            if (targetFps == 0 || targetFps > 60) {
+                float wantHz = (targetFps == 0) ? 240f : (float) targetFps;
+                Display.Mode highest = current;
+                Display.Mode closestAbove = null;
+                for (Display.Mode m : modes) {
+                    if (m.getPhysicalWidth() != current.getPhysicalWidth()
+                            || m.getPhysicalHeight() != current.getPhysicalHeight()) continue;
+                    float hz = m.getRefreshRate();
+                    if (hz > highest.getRefreshRate()) highest = m;
+                    if (hz >= wantHz - 1.5f) {
+                        if (closestAbove == null || hz < closestAbove.getRefreshRate()) {
+                            closestAbove = m;
+                        }
+                    }
+                }
+                best = (closestAbove != null) ? closestAbove : highest;
+            } else {
+                float bestDiff = Math.abs(current.getRefreshRate() - 60f);
+                for (Display.Mode m : modes) {
+                    if (m.getPhysicalWidth() != current.getPhysicalWidth()
+                            || m.getPhysicalHeight() != current.getPhysicalHeight()) continue;
+                    float diff = Math.abs(m.getRefreshRate() - 60f);
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        best = m;
+                    }
+                }
+            }
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            if (lp.preferredDisplayModeId != best.getModeId()) {
+                lp.preferredDisplayModeId = best.getModeId();
+                getWindow().setAttributes(lp);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

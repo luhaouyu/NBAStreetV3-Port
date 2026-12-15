@@ -187,9 +187,9 @@ void Pace() {
     bool skip_next = false;
 
     if (cap != 0) {
-        // When frame_skip is ON: pace simulation at exact 60Hz (16,667 us/tick) even in 30 FPS mode.
-        // When frame_skip is OFF: pace directly to the selected cap (60Hz or 30Hz) with zero skipping.
-        const uint32_t sim_hz = use_skip ? 60u : std::clamp(cap, 15u, 60u);
+        // In 30 FPS + Frame Skip ON: pace simulation at exact 60Hz (16,667 us/tick) with 1:1 skip.
+        // For 60 / 90 / 120+ FPS: pace directly to the chosen FPS cap (up to 240 Hz).
+        const uint32_t sim_hz = (use_skip && cap <= 30) ? 60u : std::clamp(cap, 15u, 240u);
         const auto sim_period = std::chrono::microseconds(1000000 / sim_hz);
         auto now = clock::now();
         if (!br::host::g_pace_init) {
@@ -208,11 +208,12 @@ void Pace() {
             overran = true;
             auto lag_us = std::chrono::duration_cast<std::chrono::microseconds>(now - br::host::g_next_pace).count();
             if (lag_us > sim_period.count()) {
-                // Clamp debt to at most 1 single frame (16.67ms) so stalls NEVER trigger 3x-5x turbo bursts!
+                // Clamp debt to at most 1 single frame so stalls NEVER trigger multi-frame turbo bursts!
                 br::host::g_next_pace = now - sim_period;
             }
-            // Smart Auto Frame Skip: only skip at most 1 frame when meaningfully behind (>= 8ms over 16.67ms)
-            if (use_skip && cap > 30 && lag_us >= 8000 && br::host::g_consec_skips == 0) {
+            // Smart Auto Frame Skip: only skip at most 1 frame when meaningfully behind (>= half a frame)
+            const int64_t skip_thresh_us = std::max<int64_t>(4000, sim_period.count() / 2);
+            if (use_skip && cap > 30 && lag_us >= skip_thresh_us && br::host::g_consec_skips == 0) {
                 skip_next = true;
                 br::host::g_consec_skips = 1;
             } else {

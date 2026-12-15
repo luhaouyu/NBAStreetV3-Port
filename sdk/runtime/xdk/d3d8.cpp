@@ -218,7 +218,9 @@ void VerticalBlank(X86Context& ctx) {
     uint32_t info = mem::AllocSystem(12), shown = 0;
     auto next = clock::now();
     for (;;) {
-        next = std::max(next + std::chrono::microseconds(16667), clock::now());
+        uint32_t cap = app::Get().fps_cap;
+        uint32_t vb_hz = (cap == 0) ? 120u : std::clamp(cap, 60u, 240u);
+        next = std::max(next + std::chrono::microseconds(1000000 / vb_hz), clock::now());
         std::this_thread::sleep_until(next);
         uint32_t count = Dev(XDK_CDevice_VBlankCount) + 1, swaps = Dev(kDevSwapCount);
         SetDev(XDK_CDevice_VBlankCount, count);
