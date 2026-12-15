@@ -11,18 +11,19 @@ public final class SettingsStore {
     private static final String PREFS = "nbastreetv3_settings";
 
     public static final int PRESET_LOW_END = 0;   // 75% scale, 30fps Full Speed, Auto Skip ON
-    public static final int PRESET_BALANCED = 1;  // 125% (600p), 60fps smooth, Aniso 4x, FXAA ON
+    public static final int PRESET_BALANCED = 1;  // 100% (480p), 60fps smooth, Aniso 2x, FXAA ON
     public static final int PRESET_HIGH_END = 2;  // 150% (720p), 60fps smooth, Aniso 8x, FXAA ON
     public static final int PRESET_CUSTOM = 3;
+    public static final int PRESET_RECORD = 4;    // 85% scale, 60fps Smooth/Record, Auto Skip ON, FXAA OFF
 
     // Video & Performance
     public int perfPreset = PRESET_BALANCED;
-    public int renderScale = 125;       // 50, 75, 100 (480p), 125 (600p), 150 (720p), 200 (960p)
+    public int renderScale = 100;       // 50, 75, 85, 100 (480p), 125 (600p), 150 (720p), 200 (960p)
     public int aspectMode = 1;          // 0=4:3 Original, 1=16:9 Widescreen, 2=Fill Screen
     public int fpsLimit = 60;           // 60=60 FPS, 30=30 FPS Full Speed, 0=Unlimited
     public boolean vsync = false;       // Off by default to prevent FIFO 60->30fps cliff
     public boolean frameSkip = false;   // Auto render frameskip (off by default to avoid video-transition stalls)
-    public int anisotropy = 4;          // 0, 2, 4, 8, 16
+    public int anisotropy = 2;          // 0, 2, 4, 8, 16
     public int postFilter = 0;          // 0=Off, 1=Sharpen, 2=Vivid, 3=CRT
     public boolean fxaa = true;
 
@@ -40,10 +41,13 @@ public final class SettingsStore {
     public boolean showRightStick = true;      // Right Stick (Trick Stick in NBA Street V3)
     public boolean showButtonHints = true;     // Clean minimalist action labels (Pass, Shoot, Trick, Rebound)
 
-    // Audio
+    // Audio & Custom Music
     public int masterVolume = 100;      // 0..100
     public boolean muted = false;
     public int audioLatency = 1;        // 0=Low, 1=Balanced, 2=Safe
+    public boolean customMusicEnabled = false;
+    public int customMusicVolume = 80;  // 0..100
+    public boolean customMusicShuffle = true;
 
     // System, Cheats & Logs
     public int consoleLanguage = 1;     // 1=EN, 2=JA, 3=DE, 4=FR, 5=ES, 6=IT
@@ -64,12 +68,20 @@ public final class SettingsStore {
             anisotropy = 0;
             postFilter = 0;
             fxaa = false;
+        } else if (preset == PRESET_RECORD) {
+            renderScale = 85;
+            fpsLimit = 60;
+            frameSkip = true;
+            vsync = false;
+            anisotropy = 0;
+            postFilter = 0;
+            fxaa = false;
         } else if (preset == PRESET_BALANCED) {
-            renderScale = 125;
+            renderScale = 100;
             fpsLimit = 60;
             frameSkip = false;
             vsync = false;
-            anisotropy = 4;
+            anisotropy = 2;
             postFilter = 0;
             fxaa = true;
         } else if (preset == PRESET_HIGH_END) {
@@ -87,12 +99,12 @@ public final class SettingsStore {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         SettingsStore s = new SettingsStore();
         s.perfPreset = p.getInt("perfPreset", PRESET_BALANCED);
-        s.renderScale = p.getInt("renderScale", 125);
+        s.renderScale = p.getInt("renderScale", 100);
         s.aspectMode = p.getInt("aspectMode", 1);
         s.fpsLimit = p.getInt("fpsLimit", 60);
         s.vsync = p.getBoolean("vsync", false);
         s.frameSkip = p.getBoolean("frameSkip", false);
-        s.anisotropy = p.getInt("anisotropy", 4);
+        s.anisotropy = p.getInt("anisotropy", 2);
         s.postFilter = p.getInt("postFilter", 0);
         s.fxaa = p.getBoolean("fxaa", true);
 
@@ -109,6 +121,9 @@ public final class SettingsStore {
         s.masterVolume = p.getInt("masterVolume", 100);
         s.muted = p.getBoolean("muted", false);
         s.audioLatency = p.getInt("audioLatency", 1);
+        s.customMusicEnabled = p.getBoolean("customMusicEnabled", false);
+        s.customMusicVolume = p.getInt("customMusicVolume", 80);
+        s.customMusicShuffle = p.getBoolean("customMusicShuffle", true);
 
         s.consoleLanguage = p.getInt("consoleLanguage", 1);
         s.showFpsHud = p.getBoolean("showFpsHud", true);
@@ -143,6 +158,9 @@ public final class SettingsStore {
                 .putInt("masterVolume", masterVolume)
                 .putBoolean("muted", muted)
                 .putInt("audioLatency", audioLatency)
+                .putBoolean("customMusicEnabled", customMusicEnabled)
+                .putInt("customMusicVolume", customMusicVolume)
+                .putBoolean("customMusicShuffle", customMusicShuffle)
                 .putInt("consoleLanguage", consoleLanguage)
                 .putBoolean("showFpsHud", showFpsHud)
                 .putBoolean("verboseLog", verboseLog)

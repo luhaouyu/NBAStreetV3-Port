@@ -69,6 +69,7 @@ struct Batch {
 struct Range {
     size_t off;
     size_t len;
+    uint8_t mode;  // 0=always, 1=prog VS only (vsc), 2=fixed-function only (transforms/material/lights)
 };
 size_t At(const State& s, const void* p) {
     return size_t(static_cast<const uint8_t*>(p) - reinterpret_cast<const uint8_t*>(&s));
@@ -78,17 +79,19 @@ size_t SimpleBytes(uint32_t first, uint32_t last) { return size_t(last - first) 
 std::vector<Range> StateRanges() {
     static const State s;
     return {
-        {At(s, &s.simple[kMAlphaTestEnable >> 2]), SimpleBytes(kMAlphaTestEnable, kMDepthOffset)},
-        {At(s, &s.simple[kMPsConstant0 >> 2]), SimpleBytes(kMPsConstant0, kMPsAlphaOutputs - 4)},
-        {At(s, &s.simple[kMPsFinalConstant0 >> 2]), SimpleBytes(kMPsFinalConstant0, kMPsFinalConstant1)},
-        {At(s, &s.rs), At(s, &s.textures) - At(s, &s.rs)},
-        {At(s, &s.index_buffer), At(s, &s.vs) - At(s, &s.index_buffer)},
-        {At(s, &s.vsc), At(s, &s.rt) - At(s, &s.vsc)},
-        {At(s, &s.scissor_count), At(s, &s.transforms) - At(s, &s.scissor_count)},
-        {At(s, &s.transforms[2]), 2 * sizeof(s.transforms[0])},
-        {At(s, &s.transforms[16]), 4 * sizeof(s.transforms[0])},
-        {At(s, &s.transforms[256]), sizeof(s.transforms[0])},
-        {At(s, &s.material), sizeof(State) - At(s, &s.material)},
+        {At(s, &s.simple[kMAlphaTestEnable >> 2]), SimpleBytes(kMAlphaTestEnable, kMDepthOffset), 0},
+        {At(s, &s.simple[kMPsConstant0 >> 2]), SimpleBytes(kMPsConstant0, kMPsAlphaOutputs - 4), 0},
+        {At(s, &s.simple[kMPsFinalConstant0 >> 2]), SimpleBytes(kMPsFinalConstant0, kMPsFinalConstant1), 0},
+        {At(s, &s.rs), At(s, &s.textures) - At(s, &s.rs), 0},
+        {At(s, &s.index_buffer), At(s, &s.vs) - At(s, &s.index_buffer), 0},
+        {At(s, &s.vsc), sizeof(s.vsc), 1},
+        {At(s, &s.psc), At(s, &s.rt) - At(s, &s.psc), 0},
+        {At(s, &s.scissor_count), At(s, &s.transforms) - At(s, &s.scissor_count), 0},
+        {At(s, &s.transforms[2]), 2 * sizeof(s.transforms[0]), 2},
+        {At(s, &s.transforms[16]), 4 * sizeof(s.transforms[0]), 2},
+        {At(s, &s.transforms[256]), sizeof(s.transforms[0]), 2},
+        {At(s, &s.material), At(s, &s.ss_offset_x) - At(s, &s.material), 2},
+        {At(s, &s.ss_offset_x), sizeof(State) - At(s, &s.ss_offset_x), 0},
     };
 }
 
@@ -136,7 +139,8 @@ public:
     bool Init(uint32_t width, uint32_t height) override { return inner_->Init(width, height); }
 
     void Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) override {
-        auto t = Clock::now();
+        const bool perf = diag::Perf();
+        auto t = perf ? Clock::now() : Clock::time_point{};
         SendState(s);
         Cmd c{Op::Draw};
         c.a = prim;
@@ -154,12 +158,13 @@ public:
         Use(s.zs.header);
         Written(s.rt);
         if (cur_->cmds.size() >= kBatchCommands) Submit();
-        g_perf_capture_ns += Ns(t);
+        if (perf) g_perf_capture_ns += Ns(t);
     }
 
     void Clear(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z,
                uint32_t stencil) override {
-        auto t = Clock::now();
+        const bool perf = diag::Perf();
+        auto t = perf ? Clock::now() : Clock::time_point{};
         SendState(s);
         Cmd c{Op::Clear};
         c.a = count;
@@ -175,13 +180,14 @@ public:
         Use(s.rt.header);
         Use(s.zs.header);
         if (flags & kClearTarget) Written(s.rt);
-        g_perf_capture_ns += Ns(t);
+        if (perf) g_perf_capture_ns += Ns(t);
     }
 
     // rects and points are taken now; the copy itself, CPU or GPU, runs in order like the console's
     void Copy(const Surface& src, const Surface& dst, uint32_t count, uint32_t src_rects,
               uint32_t dst_points) override {
-        auto t = Clock::now();
+        const bool perf = diag::Perf();
+        auto t = perf ? Clock::now() : Clock::time_point{};
         Cmd c{Op::Copy};
         c.a = count;
         c.b = count && src_rects ? Scratch(kernel::HostPtr(src_rects), count * 16) : 0;
@@ -194,18 +200,19 @@ public:
         Use(src.header);
         Use(dst.header);
         Written(dst);
-        g_perf_capture_ns += Ns(t);
+        if (perf) g_perf_capture_ns += Ns(t);
     }
 
     void Present(const Surface& front) override {
-        auto t = Clock::now();
+        const bool perf = diag::Perf();
+        auto t = perf ? Clock::now() : Clock::time_point{};
         Cmd c{Op::Present};
         c.s1 = front;
         c.s1.header = Header(front.header);
         cur_->cmds.push_back(c);
         Use(front.header);
         uint64_t id = Submit();
-        g_perf_capture_ns += Ns(t);
+        if (perf) g_perf_capture_ns += Ns(t);
         // the title records one frame while the one before it draws
         Wait(last_present_, WaitFor::Frame, nullptr);
         last_present_ = id;
@@ -347,9 +354,14 @@ private:
     // what changed since the last command, in 64 byte pieces
     void SendState(const State& s) {
         const uint8_t* now = reinterpret_cast<const uint8_t*>(&s);
+        const bool prog = (s.vs_handle & 1) && s.vs && !s.vs->program.empty();
         Cmd c{Op::State};
         size_t first = cur_->bytes.size();
-        for (const Range& r : ranges_) SendRange(now, r);
+        for (const Range& r : ranges_) {
+            if (r.mode == 1 && !prog) continue;  // fixed-function never reads vsc (3KB)
+            if (r.mode == 2 && prog) continue;   // programmable VS never reads transforms/material/lights (1.4KB)
+            SendRange(now, r);
+        }
         std::array<uint32_t, 4> textures;
         for (size_t i = 0; i < 4; i++) textures[i] = Header(s.textures[i]);
         Delta(&sent_.textures, &textures, sizeof(textures));

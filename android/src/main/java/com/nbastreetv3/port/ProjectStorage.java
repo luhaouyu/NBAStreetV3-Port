@@ -56,6 +56,13 @@ public final class ProjectStorage {
         new File(base, "logs").mkdirs();
         new File(base, "config").mkdirs();
         new File(base, "hdd").mkdirs();
+        new File(base, "music").mkdirs();
+    }
+
+    public static File musicDir(Context ctx) {
+        File dir = new File(projectDir(ctx), "music");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
     }
 
     /** One-time move of the ISO, saves, config and logs from the old /Project/ folder. */

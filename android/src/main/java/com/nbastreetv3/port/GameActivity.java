@@ -32,6 +32,7 @@ import java.util.Locale;
  */
 public class GameActivity extends SDLActivity {
     private SettingsStore settings;
+    private CustomMusicPlayer musicPlayer;
     private LiquidGlassPadView padView;
     private ConsoleOverlayMenu overlayMenu;
     private TextView fpsHudPill;
@@ -79,6 +80,12 @@ public class GameActivity extends SDLActivity {
         }
 
         buildOverlays();
+        musicPlayer = new CustomMusicPlayer(this);
+        overlayMenu.setMusicPlayer(musicPlayer);
+        musicPlayer.setListener(() -> uiHandler.post(() -> {
+            if (overlayMenu != null) overlayMenu.refreshAudioTabIfVisible();
+        }));
+        musicPlayer.applySettings(settings);
         wireNativeCallbacks();
         startHudUpdater();
 
@@ -184,6 +191,7 @@ public class GameActivity extends SDLActivity {
                 settings = updated;
                 padView.applySettings(updated);
                 fpsHudPill.setVisibility(updated.showFpsHud ? View.VISIBLE : View.GONE);
+                if (musicPlayer != null) musicPlayer.applySettings(updated);
             }
 
             @Override
@@ -299,14 +307,26 @@ public class GameActivity extends SDLActivity {
     }
 
     @Override
+    protected void onPause() {
+        if (musicPlayer != null) musicPlayer.onActivityPause();
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (ProjectStorage.hasAllFilesAccess()) ProjectStorage.migrateLegacyFolder(this);
+        if (musicPlayer != null) musicPlayer.onActivityResume();
     }
 
     @Override
     protected void onDestroy() {
         hudRunning = false;
+        if (musicPlayer != null) {
+            musicPlayer.setListener(null);
+            musicPlayer.release();
+            musicPlayer = null;
+        }
         NativeEngine.setMenuNavListener(null);
         NativeEngine.setRumbleListener(null);
         super.onDestroy();

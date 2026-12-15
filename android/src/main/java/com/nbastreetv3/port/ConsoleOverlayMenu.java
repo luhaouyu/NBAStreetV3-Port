@@ -46,6 +46,7 @@ public class ConsoleOverlayMenu extends FrameLayout {
     private final Callbacks callbacks;
     private final boolean inGame;
     private final boolean embedded;
+    private CustomMusicPlayer musicPlayer;
 
     private final LinearLayout tabBar;
     private final LinearLayout listContainer;
@@ -221,6 +222,22 @@ public class ConsoleOverlayMenu extends FrameLayout {
         rebuildTabContent();
     }
 
+    public void setMusicPlayer(CustomMusicPlayer player) {
+        this.musicPlayer = player;
+        if (currentTab == TAB_AUDIO) rebuildTabContent();
+    }
+
+    public void refreshAudioTabIfVisible() {
+        if (getVisibility() == VISIBLE && currentTab == TAB_AUDIO) {
+            int savedFocus = focusedRow;
+            rebuildTabContent();
+            if (!rows.isEmpty()) {
+                focusedRow = Math.max(0, Math.min(savedFocus, rows.size() - 1));
+                updateRowFocusVisuals();
+            }
+        }
+    }
+
     public int getCurrentTab() {
         return currentTab;
     }
@@ -284,11 +301,24 @@ public class ConsoleOverlayMenu extends FrameLayout {
         rows.clear();
 
         if (currentTab == TAB_PERFORMANCE) {
-            final String[] presets = {"Low-End (30 FPS)", "Balanced", "High-End (60 FPS)", "Custom"};
-            addOptionRow("Preset", () -> presets[Math.max(0, Math.min(3, settings.perfPreset))], dir -> {
-                int cur = settings.perfPreset > 2 ? 0 : settings.perfPreset;
-                int next = (cur + (dir < 0 ? -1 : 1) + 3) % 3;
-                settings.applyPreset(next);
+            final int[] presetOrder = {
+                SettingsStore.PRESET_LOW_END,
+                SettingsStore.PRESET_RECORD,
+                SettingsStore.PRESET_BALANCED,
+                SettingsStore.PRESET_HIGH_END
+            };
+            addOptionRow("Preset", () -> {
+                switch (settings.perfPreset) {
+                    case SettingsStore.PRESET_LOW_END: return "Low-End (30 FPS)";
+                    case SettingsStore.PRESET_RECORD: return "Smooth / Record (60 FPS)";
+                    case SettingsStore.PRESET_BALANCED: return "Balanced";
+                    case SettingsStore.PRESET_HIGH_END: return "High-End (60 FPS)";
+                    default: return "Custom";
+                }
+            }, dir -> {
+                int pos = indexOf(presetOrder, settings.perfPreset, -1);
+                int nextIdx = (pos < 0) ? 0 : (pos + (dir < 0 ? -1 : 1) + presetOrder.length) % presetOrder.length;
+                settings.applyPreset(presetOrder[nextIdx]);
                 rebuildTabContent();
             });
 
@@ -307,9 +337,9 @@ public class ConsoleOverlayMenu extends FrameLayout {
                 settings.perfPreset = SettingsStore.PRESET_CUSTOM;
             });
 
-            final int[] scales = {50, 75, 100, 125, 150, 200};
+            final int[] scales = {50, 75, 85, 100, 125, 150, 200};
             addOptionRow("Resolution", () -> settings.renderScale + "%", dir -> {
-                int pos = indexOf(scales, settings.renderScale, 2);
+                int pos = indexOf(scales, settings.renderScale, 3);
                 settings.renderScale = scales[(pos + (dir == 0 ? 1 : dir) + scales.length) % scales.length];
                 settings.perfPreset = SettingsStore.PRESET_CUSTOM;
             });
@@ -370,15 +400,47 @@ public class ConsoleOverlayMenu extends FrameLayout {
             addToggleRow("Gamepad Rumble", () -> settings.gamepadRumble, v -> settings.gamepadRumble = v);
 
         } else if (currentTab == TAB_AUDIO) {
-            addOptionRow("Master Volume", () -> settings.masterVolume + "%", dir -> {
+            addOptionRow("Game Volume", () -> settings.masterVolume + "%", dir -> {
                 int step = (dir < 0) ? -10 : 10;
                 settings.masterVolume = Math.max(0, Math.min(100, settings.masterVolume + step));
             });
-            addToggleRow("Mute Audio", () -> settings.muted, v -> settings.muted = v);
+            addToggleRow("Mute Game Audio", () -> settings.muted, v -> settings.muted = v);
             final String[] latNames = {"Low", "Balanced", "Safe"};
             addOptionRow("Latency Buffer", () -> latNames[settings.audioLatency % latNames.length], dir -> {
                 settings.audioLatency = (settings.audioLatency + (dir == 0 ? 1 : dir) + latNames.length) % latNames.length;
             });
+
+            // Custom Music Soundtrack (/storage/emulated/0/NBAS3/music/)
+            addToggleRow("Custom Music", () -> settings.customMusicEnabled, v -> {
+                settings.customMusicEnabled = v;
+                post(this::refreshAudioTabIfVisible);
+            });
+            addOptionRow("Music Volume", () -> settings.customMusicVolume + "%", dir -> {
+                int step = (dir < 0) ? -10 : 10;
+                settings.customMusicVolume = Math.max(0, Math.min(100, settings.customMusicVolume + step));
+            });
+            addToggleRow("Shuffle Playlist", () -> settings.customMusicShuffle, v -> settings.customMusicShuffle = v);
+            addActionRow("Next Track", "NEXT", () -> {
+                if (musicPlayer != null) {
+                    if (!settings.customMusicEnabled) {
+                        settings.customMusicEnabled = true;
+                        commitSettings();
+                    }
+                    musicPlayer.nextTrack();
+                    refreshAudioTabIfVisible();
+                }
+            });
+            addActionRow("Rescan Music Folder", "SCAN", () -> {
+                if (musicPlayer != null) {
+                    musicPlayer.rescan();
+                    refreshAudioTabIfVisible();
+                }
+            });
+            String nowPlaying = (musicPlayer != null)
+                    ? musicPlayer.getNowPlayingLabel()
+                    : "Drop MP3/OGG/WAV in /NBAS3/music/";
+            addInfoRow("Now Playing", nowPlaying);
+            addInfoRow("Music Folder", ProjectStorage.musicDir(getContext()).getAbsolutePath());
 
         } else if (currentTab == TAB_CHEATS) {
             addToggleRow("Unlimited Turbo", () -> settings.unlimitedTurbo, v -> settings.unlimitedTurbo = v);

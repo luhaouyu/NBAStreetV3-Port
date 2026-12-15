@@ -119,7 +119,7 @@ float3 Fxaa(float2 uv) {
     float sw = Luma(Tap(uv + float2(-1, 1) * r)), se = Luma(Tap(uv + float2(1, 1) * r));
     float lm = Luma(m);
     float lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
-    if (hi - lo < max(0.0312, hi * 0.125)) return m;
+    if (hi - lo < max(0.0625, hi * 0.166)) return m;
     float2 dir = float2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
     float reduce = max((nw + ne + sw + se) * 0.03125, 0.0078125);
     dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), -8.0, 8.0) * r;
@@ -590,12 +590,13 @@ struct GuestExtent {
 // ---- what the console's state asks of a draw
 
 // screen space to clip space in the epilogue; 2D drawn narrower by ext.x (Flatten) where it is set.
-// When ext.y > 0.5 (2D screen-space draw), vertices placed flush on the 4:3 left/right edges
-// (|nx| in [0.985, 1.05], e.g. screen vignettes/fades/letterbox gradients) pin cleanly to the wide edges.
+// When ext.y > 0.5 (2D screen-space draw), vertices placed flush on or beyond the 4:3 left/right edges
+// (|nx| >= 0.985, e.g. screen vignettes/fades/letterbox gradients or off-screen quads) stay at full wide coords
+// instead of folding inside the visible widescreen region.
 const std::string kClipX = "    q.x = p.x * 2 / surf.x - 1;\n";
 const std::string kClipXWide =
     "    float _nx = p.x * 2 / surf.x - 1;\n"
-    "    q.x = (ext.y > 0.5 && abs(_nx) >= 0.985 && abs(_nx) <= 1.05) ? _nx : _nx * (ext.x > 0 ? ext.x : 1);\n";
+    "    q.x = (ext.y > 0.5 && abs(_nx) >= 0.985) ? _nx : _nx * (ext.x > 0 ? ext.x : 1);\n";
 
 void ReplaceOnce(std::string& src, const std::string& from, const std::string& to) {
     size_t at = src.find(from);
@@ -844,7 +845,10 @@ constexpr float kAlphaTestAlways = 7.0f;
 constexpr uint32_t kBlendOne = 1;  // D3DBLEND_ONE
 
 void FillFogConstants(const State& s, DrawConstants& c) {
-    if (!s.rs[kRsFogEnable]) return;
+    if (!s.rs[kRsFogEnable]) {
+        c.fog[0] = c.fog[1] = c.fog[2] = c.fog[3] = 0.0f;
+        return;
+    }
     c.fog[0] = Bits(s.rs[kRsFogStart]);
     c.fog[1] = Bits(s.rs[kRsFogEnd]);
     c.fog[2] = Bits(s.rs[kRsFogDensity]);
@@ -855,6 +859,7 @@ void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c) {
     c.surf[0] = float(size.w);
     c.surf[1] = float(size.h);
     c.surf[2] = 1.0f / s.zscale;
+    c.surf[3] = 0.0f;
     Color(s.rs[kRsFogColor], c.fog_color);
     c.misc[0] = float(SimpleState(s, kMAlphaRef) & 0xFF);
     c.misc[1] = SimpleState(s, kMAlphaTestEnable) ? float(CmpIndex(SimpleState(s, kMAlphaFunc))) : kAlphaTestAlways;
@@ -879,7 +884,12 @@ void FillTexelConstants(int i, const TextureDesc& d, const DrawTextures& stages,
     c.texsize[i][0] = float(d.width);
     c.texsize[i][1] = float(d.height);
     // the console samples pixels at integer positions, the host half a pixel on: targets are read half a texel back
-    if (!stages.rt[i]) return;
+    if (!stages.rt[i]) {
+        c.texsize[i][2] = 0.0f;
+        c.texsize[i][3] = 0.0f;
+        c.spread[i][0] = c.spread[i][1] = c.spread[i][2] = c.spread[i][3] = 0.0f;
+        return;
+    }
     float k = stages.k[i];
     c.texsize[i][2] = -0.5f / (float(d.width) * k);
     c.texsize[i][3] = -0.5f / (float(d.height) * k);
@@ -891,13 +901,21 @@ void FillTexelConstants(int i, const TextureDesc& d, const DrawTextures& stages,
         c.spread[i][0] = fw / (n * float(d.width) * k);
         c.spread[i][1] = fw / (n * float(d.height) * k);
         c.spread[i][2] = n;
+        c.spread[i][3] = 0.0f;
+    } else {
+        c.spread[i][0] = c.spread[i][1] = c.spread[i][2] = c.spread[i][3] = 0.0f;
     }
 }
 
 void FillTextureConstants(const State& s, const DrawTextures& stages, DrawConstants& c) {
     for (int i = 0; i < 4; i++) {
         TextureDesc d;
-        if (s.textures[size_t(i)] && Describe(s.textures[size_t(i)], d)) FillTexelConstants(i, d, stages, c);
+        if (s.textures[size_t(i)] && Describe(s.textures[size_t(i)], d)) {
+            FillTexelConstants(i, d, stages, c);
+        } else {
+            c.texsize[i][0] = c.texsize[i][1] = c.texsize[i][2] = c.texsize[i][3] = 0.0f;
+            c.spread[i][0] = c.spread[i][1] = c.spread[i][2] = c.spread[i][3] = 0.0f;
+        }
         const auto& t = s.tss[size_t(i)];
         c.bump[i][0] = Bits(t[kTssBumpEnvMat00]);
         c.bump[i][1] = Bits(t[kTssBumpEnvMat01]);
@@ -905,6 +923,8 @@ void FillTextureConstants(const State& s, const DrawTextures& stages, DrawConsta
         c.bump[i][3] = Bits(t[kTssBumpEnvMat11]);
         c.bumpl[i][0] = Bits(t[kTssBumpEnvLScale]);
         c.bumpl[i][1] = Bits(t[kTssBumpEnvLOffset]);
+        c.bumpl[i][2] = 0.0f;
+        c.bumpl[i][3] = 0.0f;
     }
 }
 
@@ -980,10 +1000,14 @@ void LightToView(const std::array<uint32_t, 26>& l, const float* vm, float (&o)[
 void FillLightConstants(const State& s, const FixedKey& fk, DrawConstants& c) {
     std::memcpy(c.mat, s.material.data(), sizeof(float) * 16);
     c.mat[4][0] = s.material[16];
+    c.mat[4][1] = c.mat[4][2] = c.mat[4][3] = 0.0f;
     Color(s.rs[kRsAmbient], c.amb);
     const float* vm = s.transforms[kTsView].data();
     for (int i = 0; i < 8; i++)
-        if ((fk.types >> (i * 2)) & 3) LightToView(s.lights[size_t(i)], vm, c.lt[i]);
+        if ((fk.types >> (i * 2)) & 3) {
+            std::memset(c.lt[i], 0, sizeof(c.lt[i]));
+            LightToView(s.lights[size_t(i)], vm, c.lt[i]);
+        }
 }
 
 struct GuestRect {
@@ -1292,7 +1316,8 @@ private:
         VkDeviceSize off = 0;
         uint32_t gen = 0;
     };
-    std::array<VbCacheSlot, 64> vb_cache_{};
+    std::array<VbCacheSlot, 256> vb_cache_{};
+    std::array<VbCacheSlot, 128> ib_cache_{};
     uint32_t vb_cache_gen_ = 1;
     uint64_t view_gen_ = 1;  // bumped only when a sampled VkImageView is destroyed
 
@@ -1806,7 +1831,8 @@ bool VulkanBackend::CreateBuffer(Buffer& b, VkDeviceSize size, VkBufferUsageFlag
     vkGetBufferMemoryRequirements(dev_, b.buf, &r);
     VkMemoryPropertyFlags want = host ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
                                       : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    VkMemoryPropertyFlags nice = host && (usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT) ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
+    // Prefer hardware-coherent cached RAM on mobile UMA (Mali/Adreno) for fast CPU upload writes
+    VkMemoryPropertyFlags nice = host ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0;
     if (!alloc_.Get(r, want, nice, true, b.mem) || vkBindBufferMemory(dev_, b.buf, b.mem.mem, b.mem.off) != VK_SUCCESS) {
         Destroy(b);
         return false;
@@ -1883,6 +1909,7 @@ void VulkanBackend::Begin() {
     dummy_vsc_valid_ = false;
     if (++vb_cache_gen_ == 0) {
         vb_cache_.fill({});
+        ib_cache_.fill({});
         vb_cache_gen_ = 1;
     }
 }
@@ -3111,21 +3138,26 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     if (need < kUploadSize / 4 && CurrentFrame().used + need > kUploadSize) Submit(true, false);
     GuestExtent size;
     SurfaceSize(draw_rt_ ? s.rt : s.zs, size.w, size.h);
-    DrawConstants c{};
+    Alloc dc = Upload(kUboRange, kUboAlign);
+    DrawConstants& c = *reinterpret_cast<DrawConstants*>(dc.cpu);
     FillSurfaceConstants(s, size, c);
     FillFogConstants(s, c);
     FillCombinerConstants(s, c);
     FillTextureConstants(s, stages, c);
-    c.ext[0] = Flatten(s, a, stages, sh.prog, size.w, size.h, guest_w_, guest_h_, display_aspect);
-    c.ext[1] = (c.ext[0] < 0.999f && (a.pretransformed || !s.rs[kRsZEnable])) ? 1.0f : 0.0f;
+    const float flatten = Flatten(s, a, stages, sh.prog, size.w, size.h, guest_w_, guest_h_, display_aspect);
+    c.ext[0] = flatten;
+    c.ext[1] = (flatten < 0.999f && (a.pretransformed || !s.rs[kRsZEnable])) ? 1.0f : 0.0f;
+    c.ext[2] = 0.0f;
+    c.ext[3] = 0.0f;
+    c.rtshift[0] = c.rtshift[1] = c.rtshift[2] = c.rtshift[3] = 0.0f;
     if (sh.fixed_transform) {
-        FillTransformConstants(s, size, c, c.ext[0] > 0.0f ? c.ext[0] : 1.0f);
+        FillTransformConstants(s, size, c, flatten > 0.0f ? flatten : 1.0f);
         FillLightConstants(s, sh.fk, c);
     }
     std::memcpy(c.vattr, s.vattr.data(), sizeof(c.vattr));
     VkDeviceSize vc_off = 0;
     if (!sh.prog) {
-        // Fixed-function vertex shaders don't read b0 (s.vsc): avoid copying 3KB into uncached upload RAM!
+        // Fixed-function vertex shaders don't read b0 (s.vsc): avoid copying 3KB into upload RAM!
         if (!dummy_vsc_valid_) {
             Alloc dv = Constants(s.vsc.data(), 16);
             dummy_vsc_off_ = dv.off;
@@ -3141,7 +3173,6 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         vsc_cache_valid_ = true;
         vc_off = vc.off;
     }
-    Alloc dc = Constants(&c, sizeof(c));
     VkBuffer vbufs[16];
     VkDeviceSize voffs[16];
     for (uint32_t i = 0; i < a.buffer_count; i++) {
@@ -3151,7 +3182,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
             uint64_t head = 0, tail = 0;
             std::memcpy(&head, b.src, 8);
             std::memcpy(&tail, b.src + b.bytes - 8, 8);
-            size_t slot_idx = (reinterpret_cast<uintptr_t>(b.src) >> 4) & 63u;
+            size_t slot_idx = (reinterpret_cast<uintptr_t>(b.src) >> 4) & 255u;
             VbCacheSlot& cs = vb_cache_[slot_idx];
             if (cs.gen == vb_cache_gen_ && cs.src == b.src && cs.bytes == b.bytes && cs.head == head && cs.tail == tail) {
                 vbufs[i] = cs.buf;
@@ -3173,8 +3204,25 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     Alloc ib{};
     if (a.index_count) {
         uint32_t ibytes = a.index_count * (a.index16 ? 2 : 4);
-        ib = Upload(ibytes, 4);
-        std::memcpy(ib.cpu, a.index_src, ibytes);
+        const uint8_t* isrc = static_cast<const uint8_t*>(a.index_src);
+        bool is_temp_ib = !a.indices.empty() && a.index_src == a.indices.data();
+        if (!is_temp_ib && isrc && ibytes >= 32 && ibytes <= kUploadSize / 4) {
+            uint64_t head = 0, tail = 0;
+            std::memcpy(&head, isrc, 8);
+            std::memcpy(&tail, isrc + ibytes - 8, 8);
+            size_t slot_idx = (reinterpret_cast<uintptr_t>(isrc) >> 4) & 127u;
+            VbCacheSlot& cs = ib_cache_[slot_idx];
+            if (cs.gen == vb_cache_gen_ && cs.src == isrc && cs.bytes == ibytes && cs.head == head && cs.tail == tail) {
+                ib = {cs.buf, cs.off, nullptr};
+            } else {
+                ib = Upload(ibytes, 4);
+                std::memcpy(ib.cpu, isrc, ibytes);
+                cs = {isrc, ibytes, head, tail, ib.buf, ib.off, vb_cache_gen_};
+            }
+        } else {
+            ib = Upload(ibytes, 4);
+            std::memcpy(ib.cpu, isrc, ibytes);
+        }
     }
     bool clamp = AnyStageWraps(s) && UnitTexcoords(a);
     VkSampler samplers[4];
@@ -3195,9 +3243,9 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     SetViewport(0, 0, W, H);
     float scx = W / size.w, scy = H / size.h;
     auto map_x = [&](float gx) -> int32_t {
-        if (c.ext[0] > 0.0f && c.ext[0] < 0.999f) {
+        if (flatten > 0.0f && flatten < 0.999f) {
             float half = float(size.w) * 0.5f;
-            return int32_t(std::lround((half + (gx - half) * c.ext[0]) * scx));
+            return int32_t(std::lround((half + (gx - half) * flatten) * scx));
         }
         return int32_t(gx * scx);
     };
@@ -3311,7 +3359,10 @@ void VulkanBackend::Clear(const State& s, uint32_t count, const uint8_t* rects, 
                 bool cs = ds && (flags & kClearStencil) != 0 && ds->img.stencil;
                 BeginRenderClear(rt ? &rt->img : nullptr, ds ? &ds->img : nullptr,
                                  rt != nullptr, cz, cs, rgba, std::clamp(z, 0.0f, 1.0f), stencil & 0xFF);
-                if (rt) rt->drawn = true;
+                if (rt) {
+                    rt->drawn = true;
+                    rt->sides = presents_;  // full-target clear already cleared wide side regions; don't split the tile pass!
+                }
                 if (ds) ds->drawn = true;
                 return;
             }
@@ -3643,6 +3694,7 @@ void VulkanBackend::ApplySettings() {
         Retire(t.fb);
     }
     targets_.clear();
+    view_gen_++;  // invalidate any cached descriptor sets referencing retired render target views
     draw_rt_ = draw_ds_ = nullptr;
     scale_ = want;
     aspect_boost_ = want_boost;
