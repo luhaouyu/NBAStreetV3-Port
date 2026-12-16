@@ -3092,7 +3092,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     FillFogConstants(s, c);
     FillCombinerConstants(s, c);
     FillTextureConstants(s, stages, c);
-    const float flatten = Flatten(s, a, stages, sh.prog, size.w, size.h, guest_w_, guest_h_, display_aspect);
+    const float flatten = Flatten(s, a, stages, sh.prog, size.w, size.h, guest_w_, guest_h_, CurrentDisplayAspect());
     c.ext[0] = flatten;
     c.ext[1] = (flatten < 0.999f && (a.pretransformed || !s.rs[kRsZEnable])) ? 1.0f : 0.0f;
     c.ext[2] = 0.0f;
