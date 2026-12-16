@@ -49,11 +49,13 @@ bool Foreground() { return g_foreground.load(std::memory_order_acquire); }
 void BumpSurfaceEpoch() { g_surface_epoch.fetch_add(1, std::memory_order_acq_rel); }
 uint32_t SurfaceEpoch() { return g_surface_epoch.load(std::memory_order_acquire); }
 
-float DisplayAspect(float surface_aspect) {
+float DisplayAspect(float) {
     uint32_t mode = br::config::Current().aspect_mode;
     if (mode == static_cast<uint32_t>(br::config::AspectMode::Original4x3)) return 4.0f / 3.0f;
-    if (mode == static_cast<uint32_t>(br::config::AspectMode::Widescreen16x9)) return 16.0f / 9.0f;
-    return std::max(surface_aspect, 1.0f);  // FillScreen
+    // NBA Street V3 honours the Xbox widescreen flag and renders anamorphic 16:9 into its 640x480
+    // guest frame. Keep the render target at 16:9 for both Widescreen and Fill; Fill then covers
+    // the display in DrawFrame instead of stretching the guest frame to the phone's aspect.
+    return 16.0f / 9.0f;
 }
 
 void RecordPresentedFrame(bool rendered) {

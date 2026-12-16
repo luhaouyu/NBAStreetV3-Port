@@ -620,37 +620,12 @@ std::string VertexProgram(const VertexShader& vs, uint16_t regs, uint64_t decode
 // Compute horizontal aspect scale (4:3 / display_aspect) for main-frame draws when displayed wider than 4:3.
 // Keeps both 3D cameras (true Hor+ widescreen) and 2D UI unstretched, while full-screen fades, vignettes,
 // and render-target post-process passes keep 1.0 so they cover the full widescreen/fill frame without seams.
-float Flatten(const State& s, const Assembled& a, const DrawTextures& stages, bool prog, uint32_t w, uint32_t h,
-              uint32_t frame_w, uint32_t frame_h, float aspect) {
-    bool wide = br::config::Current().aspect_mode != 0 && aspect > 1.38f;
-    if (!wide || w != frame_w || h != frame_h || !(a.regs & 1)) return 1.0f;
-    bool any_rt = stages.rt[0] || stages.rt[1] || stages.rt[2] || stages.rt[3];
-    if (any_rt && !stages.small) return 1.0f;
-    bool any_tex = stages.info[0].kind != kTexNone || stages.info[1].kind != kTexNone ||
-                   stages.info[2].kind != kTexNone || stages.info[3].kind != kTexNone;
-    bool is_2d = a.pretransformed || !s.rs[kRsZEnable];
-    if (a.vertex_count <= 6 || (is_2d && a.vertex_count <= 256) || (!any_tex && !prog)) {
-        const VertexElement& e = a.elements[0];
-        const VertexBuffer& vb = a.buffers[e.buffer];
-        bool floats = e.format == DXGI_FORMAT_R32G32B32A32_FLOAT || e.format == DXGI_FORMAT_R32G32B32_FLOAT ||
-                      e.format == DXGI_FORMAT_R32G32_FLOAT;
-        if (floats && vb.src && vb.stride && a.vertex_count && uint64_t(a.vertex_count) * vb.stride <= vb.bytes) {
-            float lo = 1e9f, hi = -1e9f;
-            for (uint32_t v = 0; v < a.vertex_count; v++) {
-                float x;
-                std::memcpy(&x, vb.src + size_t(v) * vb.stride + e.offset, sizeof(x));
-                lo = std::min(lo, x);
-                hi = std::max(hi, x);
-            }
-            float span = hi - lo;
-            bool full_px = (span >= float(w) * 0.90f && (!prog || is_2d || span <= float(w) * 1.5f));
-            bool full_ndc = ((a.vertex_count <= 6 || is_2d) && lo <= -0.90f && hi >= 0.90f && span <= 2.2f);
-            bool full_unit_rt = (any_rt && stages.small && a.vertex_count <= 16 && lo >= -0.05f && lo <= 0.05f &&
-                                 hi >= 0.95f && hi <= 1.05f);
-            if (full_px || full_ndc || full_unit_rt) return 1.0f;
-        }
-    }
-    return 4.0f / 3.0f / aspect;
+float Flatten(const State&, const Assembled&, const DrawTextures&, bool, uint32_t, uint32_t, uint32_t, uint32_t,
+              float) {
+    // NBA Street V3 enables its own 16:9 camera when the Xbox widescreen flag is set and renders it
+    // anamorphically into the 640x480 guest frame. The render target is already 16:9, so stretching
+    // the full frame is correct; applying the generic 4:3 Flatten scale on top squeezes it tall.
+    return 1.0f;
 }
 
 // a point list writes its size: Vulkan leaves it undefined otherwise; empty when the source has no main to wrap
@@ -2699,20 +2674,6 @@ void VulkanBackend::UploadTarget(Target& t, const Surface& s) {
     if (!PixelImage(tex, px, pitch, d.width, d.height)) return;
     float uv[4] = {0, 0, 1, 1};
     VkRect2D dst_rect = {{0, 0}, {t.w, t.h}};
-    // Keep full-frame CPU uploads (e.g., WMV FMV overlays & splash images) properly proportioned 4:3 in widescreen
-    float display_aspect = CurrentDisplayAspect();
-    if (!over && d.width == guest_w_ && d.height == guest_h_ &&
-        br::config::Current().aspect_mode != 0 && display_aspect > 1.38f) {
-        float narrow = 4.0f / 3.0f / display_aspect;
-        uint32_t dst_w = std::clamp<uint32_t>(uint32_t(std::lround(float(t.w) * narrow)), 1u, t.w);
-        int32_t pad_x = int32_t(t.w - dst_w) / 2;
-        EndRender();
-        Transition(t.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkClearColorValue black{};
-        VkImageSubresourceRange clr{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdClearColorImage(Cb(), t.img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &clr);
-        dst_rect = {{pad_x, 0}, {dst_w, t.h}};
-    }
     Blit(t.img, dst_rect, tex, uv, {.alpha = true, .over = over});
     Retire(tex);
     t.epoch = DirtyEpoch(t.data);
@@ -3098,19 +3059,6 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     if (rt && ds && (rt->w != ds->w || rt->h != ds->h)) ds = nullptr;
     if (!rt && !ds) return;
     if (rt && LatchCpuWrite(*rt)) UploadTarget(*rt, s.rt);
-    // the game's 2D is drawn narrower than a wide frame (Flatten): menus drawn over the last frame without a clear
-    // would keep its pixels at the sides, so a frame sized target's first draw of each present finds them black;
-    // 3D drawn after covers them again
-    const float display_aspect = CurrentDisplayAspect();
-    if (rt && rt->gw == guest_w_ && rt->gh == guest_h_ && rt->sides != presents_) {
-        rt->sides = presents_;
-        float narrow = 4.0f / 3.0f / display_aspect;
-        if (br::config::Current().aspect_mode != 0 && display_aspect > 1.38f) {
-            int32_t w = int32_t(guest_w_), h = int32_t(guest_h_), side = int32_t(float(w) * (1.0f - narrow) / 2.0f);
-            int32_t rects[8] = {0, 0, side, h, w - side, 0, w, h};
-            ClearTarget(*rt, s, 2, reinterpret_cast<const uint8_t*>(rects), kClearTarget, 0xFF000000u, 1.0f, 0);
-        }
-    }
     draw_rt_ = rt;
     draw_ds_ = ds;
 
@@ -3557,12 +3505,23 @@ void VulkanBackend::DrawFrame(Target* t, uint32_t index) {
     b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          0, 0, nullptr, 0, nullptr, 1, &b);
-    // the frame letterboxed to the game's aspect over black
+    // the frame letterboxed to the game's aspect over black, or cover-cropped in Fill mode
     float w = float(swap_extent_.width), h = float(swap_extent_.height);
+    const auto& cfg = br::config::Current();
     float aspect = br::host::DisplayAspect(w / std::max(h, 1.0f));
     float vw = std::min(w, h * aspect), vh = vw / aspect;
+    if (cfg.aspect_mode == static_cast<uint32_t>(br::config::AspectMode::FillScreen) &&
+        br::config::Current().aspect_mode != 0) {
+        float target_aspect = t && t->h ? float(t->w) / float(t->h) : aspect;
+        if (w / std::max(h, 1.0f) > target_aspect) {
+            vw = w;
+            vh = w / std::max(target_aspect, 0.01f);
+        } else {
+            vh = h;
+            vw = h * target_aspect;
+        }
+    }
     float c[16] = {0, 0, 1, 1, gamma_ ? 1.0f : 0.0f, 0, 1, 1};
-    const auto& cfg = br::config::Current();
     uint32_t filter = cfg.post_filter;
     bool fxaa = cfg.fxaa;
     bool post = t && (filter > 0 || fxaa);
